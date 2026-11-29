@@ -7,7 +7,7 @@ The 1997 DOS racing game *Nitro Racers* (Torc Interactive), taken apart and put 
 * **`game.html`**: a playable port, a Rust → WebAssembly reimplementation of the game in a single self-contained page.
 * **`docs/`**: the reverse-engineering notes both are built on.
 
-**Live: <https://vorticoncmdr.github.io/re-nitroracers/>** (bring your own copy of the game; nothing is uploaded).
+**Live: <https://www.decompile.tools/re-nitroracers/>** (bring your own copy of the game; nothing is uploaded).
 
 Both pages read your own copy of the game **at runtime**, either the original CD image or a folder with the game's
 files: the ISO 9660 file system, the game's compressed files and the CD audio are decoded in the browser. Nothing is
