@@ -1,9 +1,15 @@
-# Nitro Racers asset viewer
+# Nitro Racers in the browser
 
-A browser workbench for the assets of the 1997 DOS racing game *Nitro Racers* (Torc Interactive), plus the
-reverse-engineering notes behind it. The viewer reads your own copy of the game **at runtime** — the original CD image
-or a folder with the game's files: it decodes the ISO 9660 file system, the game's compressed files and the CD audio in
-the browser. Nothing is pre-extracted, converted or bundled.
+The 1997 DOS racing game *Nitro Racers* (Torc Interactive), taken apart and put back together for the browser:
+
+* **`viewer.html`**: an asset workbench. Every picture, track, sprite, animation, font, sound and data table of the
+  game, each with its own viewer.
+* **`game.html`**: a playable port, a Rust → WebAssembly reimplementation of the game in a single self-contained page.
+* **`docs/`**: the reverse-engineering notes both are built on.
+
+Both pages read your own copy of the game **at runtime**, either the original CD image or a folder with the game's
+files: the ISO 9660 file system, the game's compressed files and the CD audio are decoded in the browser. Nothing is
+pre-extracted, converted or bundled, and no game data is in this repository.
 
 ## Quick start
 
@@ -31,6 +37,8 @@ files.
    npm run dev        # Vite dev server; opens the viewer (viewer.html, also served at /)
    ```
 
+   The playable port is on the same server at <http://localhost:5173/game.html>.
+
 3. Production build:
 
    ```sh
@@ -38,7 +46,7 @@ files.
    npm run preview    # serve dist/ with the same /game/... middleware as dev
    ```
 
-If no game data is found, the viewer shows a "Game data not found" screen where you can choose a folder or a CD image.
+If no game data is found, each page shows a chooser where you can pick a folder or a CD image instead.
 
 ## Game data: CD image or folder
 
@@ -83,125 +91,12 @@ a whole file by path. `tools/smoke-viewer-source.mjs` and `tools/smoke-source.mj
 data and that both kinds decode to the same bytes and pixels; `npm run smoke -- --src=folder` runs the whole viewer
 smoke test from the folder.
 
-## Playable port — `game.html`
-
-`game.html` is a standalone, **Rust → WebAssembly** reimplementation of the game that plays in the browser. Like the
-viewer it reads everything **live** from your own copy of the game — the CD image `game/CD/NITRO.bin` or a folder with
-the game's files (see [Game data: CD image or folder](#game-data-cd-image-or-folder)): the ISO 9660 file system, LZSS decompression, IFF
-pictures, sprite sets, bitmap fonts, the per-track DATA logic grids, the computer-car racing lines, the start-grid and
-racing-line schedule tables inside `NITRO.EXE`, and the CD audio soundtrack — all decoded in Rust/wasm. Nothing is
-pre-extracted; the wasm module is embedded in the page, so `game.html` is a single self-contained file.
-
-```sh
-npm run dev          # then open http://localhost:5173/game.html  (served with HTTP Range, like the viewer)
-```
-
-What it does: all 30 tracks, 8 cars on the real start grid with the original car liveries and sprites, car physics
-driven by the game's surface table (per-surface top speed, grip) and DATA layers (walls, bridge levels, lap sectors,
-checkpoints/finish), the **CARnn tilt-sprite banks and MOTION steering tables** so cars bank and track the ramp axis on
-bridges/slopes, computer opponents that follow the decoded `PATHS` racing lines via the `NITRO.EXE` 8×8 schedule,
-mask-based occlusion (cars hidden under bridges / drawn in shadow), **car-vs-car collision**, **nitro and money
-pickups** (`PICKUPS.SP_`) with a nitro-boost mechanic, **pit stops** that service the player (with the `PITMEN` crew
-sprite), **car shadows and skid marks**, **car damage** (collisions and barrier hits degrade a car's speed/acceleration and
-trail smoke; the **pit stop repairs** it and refuels nitro), the **start-light gantry** (`TRAFnn.SP_`) on the countdown,
-**animated track-side crowds and scenery** (`CROWDnn.SP_`, each object an animation cycle in that track's palette),
-**in-race sound
-effects** streamed from the `SFX/*.RAW` banks (start lights, car/barrier impacts, pickups, nitro, skidding, braking,
-snow/toxic surface loops and the spoken position call-outs), a live HUD, single races, and Arcade/Management
-championships scored with the game's real points table. The whole **front-end is the game's own menu system**, rendered
-in the engine from the original pictures and driven by the keyboard: the **title splash** (`TITLE.LB_`) leads into the
-**MAIN menu** (`MAIN.LB_`: Start Game / Options / Exit), a **race-setup screen** (`SINGLE.LB_`) where you choose **game
-mode, track, laps and difficulty**, and a scrolling **track-select list** of all 30 courses. Exactly one front-end is
-shown at a time: the in-engine menus, or a compact **HTML control panel** (reached with **Exit**, and offering the
-CD-image status and a track preview); the choice is remembered, and each has a one-click switch to the other. With the
-in-engine menus active nothing after a race is HTML either: the result screens, the shop and the endings are the game's
-own screens, advanced with <kbd>Enter</kbd> (<kbd>Esc</kbd> quits to the main menu), following the original order
-RACE POSITIONS → OVERALL POSITIONS → shop → next race. The game's **own result
-screens are rendered in the engine**: **RACE POSITIONS** (`RACE_P.LB_`) after each race and
-**OVERALL POSITIONS** (`OVER_P.LB_`) for the championship standings, **laid out exactly as NITRO.EXE draws them** — the
-coordinate tables are taken from the placings routines (`0x25a88` / `0x260a8`): name, points, race time (`MM:SS:HH`, or
-`NO TIME` for a car that never took the flag) and, in Management, prize money in **`SHOP.FN_`** at the original
-positions, the **`RACEP.SP_` livery portraits** in the podium panels, and the fastest lap over the chequered flag. Then the **CONGRATULATIONS** (`CONGRATU.LB_`) and not-first (`EASY.LB_`, with
-the original "no nice rendered ending for you" wording) championship endings, and — when you win on the hard path — the
-original **GAMEWON** DeluxePaint clip (`ANIMS/GAMEWON.AN_`) playing inside the CONGRATULATIONS window — but only when you
-win on **Normal or Hard**; winning on **Easy** gives the text-only `EASY.LB_` ending, matching the original's rule. The
-game's own **OPTIONS**, **NAME ENTRY** and **CONTROLS** screens are reproduced over `OPTIONS.LB_` / `NAMES.LB_` /
-`CONTROL.LB_` (keyboard-driven, in the game's MENU and STANDARD fonts), the CONTROLS screen with its
-`CONTROL.AN_` keyboard/joypad clip playing in a panel: they set the **view mode**, **difficulty**, **player names** (shown
-in the HUD and results) and let you **rebind every steering key** for both players. **Difficulty** (Easy / Normal / Hard)
-scales how hard the computer cars drive the racing line. Three **view modes**
-(the original's player-centred **scrolling** zoom, a **whole-track** view, and **split screen** for two local players),
-chosen in Options; scrolling/whole toggle live with <kbd>V</kbd>. (A compact HTML control panel is still reachable via
-**Exit** on the main menu, as a fallback and for the CD-image status and track preview.) In **split screen** two human cars race on a stacked
-two-pane view, **player 1** on the arrow keys and **player 2** on <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> (both remappable), each with its own HUD. In the
-**Management championship** a between-race **upgrade shop**
-(Pit Crew / Mechanic / Engine / Brakes / Tyres, 4 levels each) uses the game's real prices, prize-money table and the
-actual item descriptions read live from `LANGUAGE/SHOPENG.TXT`, **plays the real `ANIMS/<category><level>.AN_` preview
-clip** for the selected upgrade, and includes the **NITROX** money cheat. With the in-engine menus it is the game's own
-**SHOP screen** (`SHOP.LB_`): the button column and the four level pictures come from the category panel sprites, the
-clip plays inside the selected pane, and name, funds, price and the word-wrapped description sit at the positions the
-EXE uses (pick a category, <kbd>Enter</kbd>, pick a level with the arrows, <kbd>Enter</kbd> to buy, **DONE** for the next
-race); the HTML panel front-end keeps its HTML shop. Upgrades change
-the player car's speed, acceleration, braking and grip. The race music streams from the CD audio track the EXE assigns
-to that course. Controls: **↑/W** throttle, **↓/S** brake/reverse, **←→/AD** steer, **V** camera, **M** mute, **Esc** quit.
-
-Some effects are a documented *interpretation* where the original data is an open question in the findings: the
-surface-parameter and upgrade→physics mappings, the nitro/pit-stop effects, and **pickup and crowd placement** (neither
-is decoded — pickups and crowd/scenery objects are spread along the racing line and pushed off the drivable surface as
-an approximation; the MENU/STANDARD-font colours, the text layout of the menu and ending screens (not the placings
-and shop screens, which use the EXE's coordinates), the AI difficulty scaling, the
-second player's grid slot and the split-pane layout are likewise a reconstruction). On the result and shop screens the
-computer drivers' names (`CPU n`), the small key prompt in the bottom corner, and the shop's buy-in-order rule without
-the original YES/NO confirmation are the port's own. Everything
-else (files, tables, geometry, sprites, pictures, fonts, the LPF animation frames,
-racing lines, prices, prize money, CD codes, start grid, MOTION rotations) is decoded from the originals. The DPaint
-**colour-cycle (CRNG) machinery is implemented**, but every track background ships its ranges inactive, so nothing
-cycles — faithfully matching the game. The AI circulates every track (slower on the most convoluted layouts,
-Crossroads and Lucky Clover).
-
-Still missing vs. the original: **IPX network play** (the local split-screen two-player mode is in; network is not), the
-network/name-link multiplayer screens, and the `TITLE.AN_` logo clip (unused by the original too). Audio uses one toggle
-for both CD music and SFX.
-
-Rebuild the wasm and re-embed it after changing the Rust engine (`rust/src/*.rs`):
-
-```sh
-npm run build:game   # cargo build --target wasm32-unknown-unknown + embed into game.html
-```
-
-Requirements: the `wasm32-unknown-unknown` Rust target (`rustup target add wasm32-unknown-unknown`). The engine has no
-crate dependencies. Ground truth for every decoder and game rule is [docs/FINDINGS.md](docs/FINDINGS.md); the Rust ports
-live in `rust/src/` (`cd.rs` ISO/LZSS, `fmt.rs` IFF/sprite/font/EXE tables, `game.rs` physics/AI/rendering).
-
-### How the game data reaches the browser
-
-`tools/vite-serve-game.mjs` is a small Vite plugin, active in `dev` and `preview`. It serves `game/` under `/game/`
-with HTTP Range support (`206 Partial Content`), so the browser reads only the bytes it needs from
-`/game/CD/NITRO.bin`. With the CD image present the viewer only requests `/game/CD/NITRO.bin` and `/game/CD/NITRO.cue`.
-For a folder it also answers `/game/NITRO/?recursive=1` with a JSON listing of the files, which the viewer needs because
-a browser cannot list a directory.
-For a static deployment, put `game/CD/` next to `dist/viewer.html` on any web server that supports Range requests.
-
-### Analysis scripts (optional)
-
-`tools/` also holds the analysis and verification scripts used to work out the formats (Node scripts, and Python
-scripts for the executable under `tools/exe/`). **The viewer does not need any of them.** Most of them read an installed
-copy of the game in `game/NITRO/`; its files are the same as the game files in the CD root. Their output goes to
-`extracted/` (gitignored). The list of scripts and what each one checks is in
-[docs/FINDINGS.md, "Methodology"](docs/FINDINGS.md#methodology). Examples:
-
-```sh
-npm run verify:lz                                   # LZSS check of all 500 compressed files
-node tools/cd/test-cd.mjs                           # CD image: cue, ISO, sha1 vs game/NITRO, audio levels
-node tools/tracks/verify-tracks.mjs                 # all 30 tracks against the tables in NITRO.EXE
-uv run --with capstone python tools/exe/ledis.py game/NITRO/NITRO.EXE dis 0x21f39 40
-npm run smoke                                       # headless smoke test of the whole app (uses playwright-core)
-```
-
 ## What the viewer shows
 
 The left rail has one category per kind of asset. Every file also gets a **Raw** hex tab (bytes on disc and
-decompressed), an inspector, deep links, keyboard navigation and a `⌘K` / `Ctrl+K` search.
+decompressed), an inspector, deep links, keyboard navigation and a `⌘K` / `Ctrl+K` search. Read from a folder instead
+of the CD image, the viewer shows the same game files; only the CD soundtrack, the CD-only Extras and the per-file
+sector facts are absent.
 
 | Category | Features |
 |---|---|
@@ -220,18 +115,183 @@ decompressed), an inspector, deep links, keyboard navigation and a `⌘K` / `Ctr
 | **All Files** | The disc as a directory tree; files without a category (for example the HMI SOS driver libraries and `HMISET.CFG`, which have their own sound-system view) are reached here |
 | **Findings** | These docs, rendered in the app, with links from documents to the assets they mention |
 
+## Playable port — `game.html`
+
+`game.html` is a standalone, **Rust → WebAssembly** reimplementation of the game that plays in the browser. Like the
+viewer it reads everything **live** from your own copy of the game (see
+[Game data: CD image or folder](#game-data-cd-image-or-folder)): the ISO 9660 file system, LZSS decompression, IFF
+pictures, sprite sets, bitmap fonts, the per-track DATA logic grids, the computer-car racing lines, the start-grid and
+racing-line schedule tables inside `NITRO.EXE`, and the CD audio soundtrack are all decoded in Rust/wasm. The wasm
+module is embedded in the page, so `game.html` is one file: served by `npm run dev`, by any static server, or opened
+straight from disk (then it asks for the game folder or image).
+
+Controls: **↑/W** throttle, **↓/S** brake/reverse, **←→/AD** steer, **V** camera, **M** mute, **Esc** quit.
+
+### What it does
+
+**Racing**
+
+* All 30 tracks, 8 cars on the real start grid with the original liveries and sprites, and a live HUD.
+* Car physics driven by the game's surface table (per-surface top speed, grip) and DATA layers (walls, bridge levels,
+  lap sectors, checkpoints/finish); the **CARnn tilt-sprite banks and MOTION steering tables** make cars bank and track
+  the ramp axis on bridges and slopes.
+* Computer opponents follow the decoded `PATHS` racing lines via the `NITRO.EXE` 8×8 schedule. **Difficulty**
+  (Easy / Normal / Hard) scales how hard they drive the line.
+* Mask-based occlusion (cars hidden under bridges or drawn in shadow), **car-vs-car collision**, car shadows and skid
+  marks.
+* **Nitro and money pickups** (`PICKUPS.SP_`) with a nitro boost; **car damage** (collisions and barrier hits cost
+  speed and acceleration and trail smoke); **pit stops** that repair the car and refuel nitro, with the `PITMEN` crew
+  sprite.
+* The **start-light gantry** (`TRAFnn.SP_`) on the countdown and **animated track-side crowds and scenery**
+  (`CROWDnn.SP_`, each object an animation cycle in that track's palette).
+* Three **view modes**: the original's player-centred **scrolling** zoom, a **whole-track** view (toggle the two live
+  with <kbd>V</kbd>), and **split screen** for two local players on a stacked two-pane view, **player 1** on the arrow
+  keys and **player 2** on <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd>, each with its own HUD.
+
+**Sound**
+
+* The race music is the CD audio track the EXE assigns to that course, streamed from the image. Running from a folder,
+  it comes from a CD image if one is also available, else from ripped tracks, else there is none.
+* In-race sound effects from the `SFX/*.RAW` banks: start lights, car and barrier impacts, pickups, nitro, skidding,
+  braking, snow/toxic surface loops and the spoken position call-outs. One toggle covers music and effects.
+
+**Game modes**
+
+* Single races, and the **Arcade** and **Management** championships scored with the game's real points table.
+* In the Management championship a between-race **upgrade shop** (Pit Crew / Mechanic / Engine / Brakes / Tyres,
+  4 levels each) with the game's real prices, prize-money table and the item descriptions read live from
+  `LANGUAGE/SHOPENG.TXT`. It **plays the real `ANIMS/<category><level>.AN_` preview clip** for the selected upgrade and
+  includes the **NITROX** money cheat. Upgrades change the player car's speed, acceleration, braking and grip.
+
+**Front-end: the game's own screens**
+
+The whole front-end is the game's own menu system, rendered in the engine from the original pictures and driven by the
+keyboard.
+
+* The **title splash** (`TITLE.LB_`) leads into the **MAIN menu** (`MAIN.LB_`: Start Game / Options / Exit), a
+  **race-setup screen** (`SINGLE.LB_`) for **game mode, track, laps and difficulty**, and a scrolling **track-select
+  list** of all 30 courses.
+* **OPTIONS**, **NAME ENTRY** and **CONTROLS** are reproduced over `OPTIONS.LB_` / `NAMES.LB_` / `CONTROL.LB_` in the
+  game's MENU and STANDARD fonts, the CONTROLS screen with its `CONTROL.AN_` keyboard/joypad clip playing in a panel.
+  They set the **view mode**, **difficulty** and **player names** (shown in the HUD and results) and let you **rebind
+  every steering key** for both players.
+* After a race nothing is HTML either. The screens follow the original order RACE POSITIONS → OVERALL POSITIONS →
+  shop → next race, advanced with <kbd>Enter</kbd> (<kbd>Esc</kbd> quits to the main menu).
+* **RACE POSITIONS** (`RACE_P.LB_`) and **OVERALL POSITIONS** (`OVER_P.LB_`) are **laid out exactly as NITRO.EXE draws
+  them**: the coordinate tables come from the placings routines (`0x25a88` / `0x260a8`). Name, points, race time
+  (`MM:SS:HH`, or `NO TIME` for a car that never took the flag) and, in Management, prize money are in **`SHOP.FN_`**
+  at the original positions, with the **`RACEP.SP_` livery portraits** in the podium panels and the fastest lap over
+  the chequered flag.
+* The **SHOP screen** (`SHOP.LB_`): the button column and the four level pictures come from the category panel
+  sprites, the clip plays inside the selected pane, and name, funds, price and the word-wrapped description sit at the
+  positions the EXE uses. Pick a category, <kbd>Enter</kbd>, pick a level with the arrows, <kbd>Enter</kbd> to buy,
+  **DONE** for the next race.
+* The championship endings: **CONGRATULATIONS** (`CONGRATU.LB_`) and the not-first ending (`EASY.LB_`, with the
+  original "no nice rendered ending for you" wording). Winning on **Normal or Hard** plays the original **GAMEWON**
+  DeluxePaint clip (`ANIMS/GAMEWON.AN_`) inside the CONGRATULATIONS window; winning on **Easy** gives the text-only
+  `EASY.LB_` ending, matching the original's rule.
+
+**The classic HTML panel**
+
+Exactly one front-end is shown at a time: the in-engine menus above, or a compact **HTML control panel** reached with
+**Exit** on the main menu. The choice is remembered and each has a one-click switch to the other. The panel has a
+track preview, the game-data status and the **📂 Game data…** chooser, and keeps its own HTML result bar and HTML shop.
+
+### What is reconstructed, and what is missing
+
+Some effects are a documented *interpretation* where the original data is an open question in the findings:
+
+* the surface-parameter and upgrade→physics mappings, the nitro and pit-stop effects, and the AI difficulty scaling;
+* **pickup and crowd placement**: neither is decoded, so pickups and crowd/scenery objects are spread along the racing
+  line and pushed off the drivable surface as an approximation;
+* the MENU/STANDARD-font colours and the text layout of the menu and ending screens (not the placings and shop
+  screens, which use the EXE's coordinates);
+* the second player's grid slot and the split-pane layout;
+* on the result and shop screens: the computer drivers' names (`CPU n`), the small key prompt in the bottom corner,
+  and the shop's buy-in-order rule without the original YES/NO confirmation are the port's own;
+* the in-race HUD is an HTML overlay.
+
+Everything else (files, tables, geometry, sprites, pictures, fonts, the LPF animation frames, racing lines, prices,
+prize money, CD codes, start grid, MOTION rotations) is decoded from the originals. The DPaint **colour-cycle (CRNG)
+machinery is implemented**, but every track background ships its ranges inactive, so nothing cycles, as in the game.
+The AI circulates every track (slower on the most convoluted layouts, Crossroads and Lucky Clover).
+
+Still missing compared with the original: **IPX network play** and the network/name-link multiplayer screens (the
+local split-screen two-player mode is in), and the `TITLE.AN_` logo clip (unused by the original too).
+
+### Building
+
+Rebuild the wasm and re-embed it after changing the Rust engine (`rust/src/*.rs`) or the page
+(`tools/game.template.html`; `game.html` itself is generated):
+
+```sh
+npm run build:game   # cargo build --target wasm32-unknown-unknown + embed into game.html
+```
+
+Requirements: the `wasm32-unknown-unknown` Rust target (`rustup target add wasm32-unknown-unknown`). The engine has no
+crate dependencies. Ground truth for every decoder and game rule is [docs/FINDINGS.md](docs/FINDINGS.md); the Rust ports
+live in `rust/src/` (`cd.rs` CD image / folder access and LZSS, `fmt.rs` IFF/sprite/font/EXE tables, `game.rs`
+physics/AI/rendering).
+
+## How the game data reaches the browser
+
+`tools/vite-serve-game.mjs` is a small Vite plugin, active in `dev` and `preview`. It serves `game/` under `/game/`
+with HTTP Range support (`206 Partial Content`), so the browser reads only the bytes it needs from
+`/game/CD/NITRO.bin`. With the CD image present the pages only request `/game/CD/NITRO.bin` and `/game/CD/NITRO.cue`.
+For a folder it also answers `/game/NITRO/?recursive=1` with a JSON listing of the files, which the viewer needs because
+a browser cannot list a directory.
+
+For a static deployment, put `game/CD/` next to `dist/viewer.html` (and `game.html`) on any web server that supports
+Range requests. `game.html` on its own also runs from `game/NITRO/` on a server without Range support. Either page
+works with no game data on the server at all: the visitor chooses their own folder or image in the browser.
+
+## Tests
+
+Headless browser tests against the real game data (they need `game/CD/` and `game/NITRO/`, and use `playwright-core`
+with a Chromium from the Playwright cache):
+
+```sh
+npm run smoke                        # viewer: every page, every asset in every viewer, audio, search (CD image)
+npm run smoke -- --src=folder        # the same pass reading the game from game/NITRO/
+node tools/smoke-viewer-source.mjs   # viewer: every way of supplying the data (image / folder, served / chosen)
+node tools/smoke-source.mjs          # port: the same, and that image and folder decode to identical pixels
+node tools/smoke-results.mjs         # port: one feature each; also -game, -drive, -view, -split, -screens, -shop,
+                                     #       -e2e, -options, -controls, -anims, -audio, -frontend, -menumode
+```
+
+The viewer smoke test finds a Chromium on its own. The port scripts expect Playwright's macOS arm64 headless shell
+(build 1217), and the per-feature ones still contain absolute paths from the machine they were written on (project
+root and screenshot folder), which need editing to run elsewhere.
+
+## Analysis scripts (optional)
+
+`tools/` also holds the analysis and verification scripts used to work out the formats (Node scripts, and Python
+scripts for the executable under `tools/exe/`). **Neither page needs any of them.** Most of them read an installed
+copy of the game in `game/NITRO/`; its files are the same as the game files in the CD root. Their output goes to
+`extracted/` (gitignored). The list of scripts and what each one checks is in
+[docs/FINDINGS.md, "Methodology"](docs/FINDINGS.md#methodology). Examples:
+
+```sh
+npm run verify:lz                                   # LZSS check of all 500 compressed files
+node tools/cd/test-cd.mjs                           # CD image: cue, ISO, sha1 vs game/NITRO, audio levels
+node tools/tracks/verify-tracks.mjs                 # all 30 tracks against the tables in NITRO.EXE
+uv run --with capstone python tools/exe/ledis.py game/NITRO/NITRO.EXE dis 0x21f39 40
+```
+
 ## Project layout
 
 ```
-viewer.html, src/main.js   app entry
-src/app/                   shell: CD data layer, routing, keys, audio service, pages
-src/cd/                    CD image: cue sheet, ISO 9660, CD audio, HTTP Range sources
+viewer.html, src/main.js   viewer entry
+src/app/                   shell: data layer (CD image or folder), routing, keys, audio service, pages
+src/cd/                    CD image: cue sheet, ISO 9660, CD audio, byte sources
 src/formats/               format decoders (LZSS, IFF, LPF, sprites, fonts, track data, paths, PCM, HMP/HMI, BNK, ...)
 src/audio/                 FM synthesiser and MIDI player
 src/viewers/<name>/        viewer plug-ins (auto-discovered)
 src/ui/, src/styles/       shared components and design tokens
 src/data/gamedata.json     facts extracted from NITRO.EXE (generated by tools/exe/gen_gamedata.py)
-tools/                     Vite plugin (vite-serve-game.mjs), analysis and verification scripts
+game.html                  the playable port, generated: wasm embedded in tools/game.template.html
+rust/src/                  the port's engine (cd.rs, fmt.rs, game.rs, lib.rs), built by tools/build-game.mjs
+tools/                     Vite plugin (vite-serve-game.mjs), smoke tests, analysis and verification scripts
 docs/                      findings and architecture
 game/                      your game files (not in the repository)
 extracted/                 scratch output of the analysis scripts (not in the repository)
@@ -244,3 +304,5 @@ extracted/                 scratch output of the analysis scripts (not in the re
 * [docs/findings/](docs/findings/): one document per topic (compression, CD, EXE, pictures, tracks, sprites, fonts,
   animations, audio, game structure).
 * [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): how the viewer is built and how to write a viewer plug-in.
+* [docs/findings/exe.md](docs/findings/exe.md): what was read out of `NITRO.EXE`, including the screen layouts the
+  port reproduces.
