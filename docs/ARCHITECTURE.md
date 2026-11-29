@@ -6,9 +6,12 @@ read [Writing a viewer in 5 minutes](#writing-a-viewer-in-5-minutes).
 
 ## Hard rules
 
-* **The CD image is the only data source.** Everything is read at runtime from `/game/CD/NITRO.bin`
-  (+ `.cue`) with HTTP Range requests through `ctx.data`. Never `fetch('/game/NITRO/…')`, never ship
-  pre-extracted / pre-converted assets or manifests. In-memory caching is fine (`ctx.cache`).
+* **The user's own game data is the only data source**, and it is read at runtime through `ctx.data`:
+  either the CD image (`/game/CD/NITRO.bin` + `.cue`, HTTP Range requests, or a local `.bin` the user chose)
+  or a folder with the CD's files (`/game/NITRO/`, or a folder the user chose). A viewer never knows which:
+  never `fetch('/game/…')` yourself, never ship pre-extracted / pre-converted assets or manifests.
+  In-memory caching is fine (`ctx.cache`). CD-only facts (`lba`, audio tracks, `iso`, `rawSource`) are
+  `null` / empty for a folder, so check before using them.
 * **No new runtime dependencies.** Use `ctx.ui` components and the decoders in `src/formats/`.
 * **Never break the shell.** A viewer folder that throws while loading is skipped and reported with a toast;
   a `render()` that throws/rejects shows an error state with "Retry" and "Show raw bytes". Still: clean up
@@ -20,8 +23,9 @@ read [Writing a viewer in 5 minutes](#writing-a-viewer-in-5-minutes).
 viewer.html                 entry (loads src/main.js)
 src/main.js                 boot: open disc → load plug-ins → mount shell; "CD image not found" screen
 src/app/
-  data.js                   openDisc(): Range source, ISO catalogue, readFile/readAsset (LRU + in-flight dedupe)
-  source.js                 HTTP Range byte source + request accounting (top-bar network meter)
+  data.js                   openDisc(source): catalogue from the ISO tree or the folder listing, readFile/readAsset (LRU + in-flight dedupe)
+  source.js                 byte sources (HTTP Range, local file) + request accounting (top-bar meter);
+                            findSource() / sourceFromFiles(): CD image or folder, next to the page or chosen in the browser
   categories.js             left-rail categories and asset → category rules
   docs.js                   docs/**/*.md as raw text (own chunk docs-content.js, fetched in parallel with the disc), docsMentioning(asset)
   audio.js                  global audio service: AudioContext, master volume, CD soundtrack streaming, claims
@@ -114,7 +118,7 @@ Every catalogue entry (`ctx.data.assets`, the `asset` passed to viewers):
 | `dir` | string | `PICTURES`, `ATT/IE1630E`, `''` for root; `@audio`, `@docs…` for virtual |
 | `source` | `'iso' \| 'cdda' \| 'doc'` | file in the ISO 9660 data track / CD audio track / project Markdown |
 | `size` | number | bytes on disc (compressed size for `*_` files) |
-| `lba`, `sectors`, `date` | number, number, Date | ISO only: track-relative LBA, sector count, directory-record date |
+| `lba`, `sectors`, `date` | number, number, Date | ISO only: track-relative LBA, sector count, directory-record date. From a folder: `lba` and `sectors` are `null`, `date` is the file's modification time (or `null`) |
 | `kind`, `label` | string | from `src/formats/detect.js` `guessFromName` (`iff-image`, `lpf-anim`, `sprites`, `font`, `path`, `data`, `pcm`, `hmp`, `adlib-bank`, `text`, …; plus `pdf`, `pcx`, `cd-audio`, `markdown`) |
 | `compressed` | boolean | game LZSS file by extension (`LB_ AN_ SP_ FN_ BI_ DA_`). `readAsset` decompresses transparently |
 | `category` | string | rail category id (below) or `'other'` |
@@ -225,10 +229,11 @@ Item pages (`#/c/<category>/<key>`) get the same header, prev/next, inspector an
 | `readText(a, encoding = 'auto') → Promise<{ text, encoding }>` | CP437 / 1252 / UTF-8 aware |
 | `sourceFor(a, { decoded }) → Promise<{ size, read(o, l) }>` | random-access source (hex views, streaming) |
 | `detect(a) → Promise<sniffResult>` | `detect.js` `sniff()` on decoded bytes (cached) |
-| `volume` | `{ id, system, publisher, application, created, sectors, xa, joliet }` |
-| `tracks`, `audioTracks`, `dataTrack`, `cue`, `listing` | cue tracks; audio tracks carry `title`/`credits` from the CD README |
-| `iso` | the `IsoImage` (src/cd/iso9660.js) if you need `readDir`/`stat` |
-| `rawSource`, `source` | whole-bin byte sources (uncached / 64 KiB block-cached). Streaming audio: `rawSource` |
+| `kind`, `label`, `local` | `'cd'` or `'folder'`; a short name (file or folder name); `true` when the user chose it in the browser (local files) rather than it being fetched |
+| `volume` | `{ id, system, publisher, application, created, sectors, xa, joliet }` (folder: `id` = the folder name, the rest empty) |
+| `tracks`, `audioTracks`, `dataTrack`, `cue`, `listing` | cue tracks; audio tracks carry `title`/`credits` from the CD README. Folder: `[]`, `[]`, `null`, `null`, `null` |
+| `iso` | the `IsoImage` (src/cd/iso9660.js) if you need `readDir`/`stat`; `null` for a folder |
+| `rawSource`, `source` | whole-bin byte sources (uncached / 64 KiB block-cached). Streaming audio: `rawSource`. `null` for a folder |
 | `readme` | CD `README.TXT` decoded text |
 | `msf(lba)` | LBA → `MM:SS:FF` |
 
@@ -342,8 +347,16 @@ take precedence while mounted.
 
 ## Data layer internals
 
-* `openDisc()` fetches the cue, HEADs the bin, opens ISO 9660 on track 1 (raw MODE2/2352, Joliet names),
-  walks the tree once (662 files), adds 16 CD-DA tracks and the docs as virtual assets.
+* `findSource()` (src/app/source.js) looks next to the page: the CD image first (cue, then a 1-byte Range
+  probe of the bin), then the folder (the dev/preview server's `/game/NITRO/?recursive=1` listing).
+  `?src=cd|folder|pick`, `?cd=` (or `?bin=`) + `?cue=` and `?folder=` override it. With nothing found, or on
+  `?src=pick` (the rail's "Change game data…"), `main.js` shows the chooser; `sourceFromFiles()` turns picked
+  or dropped files into the same kind of source (image + cue, else the folder holding `NITRO.EXE`, else an
+  image alone with a one-track cue made up for it; cooked 2048-byte images work too).
+* `openDisc(source)`, CD image: opens ISO 9660 on track 1 (raw MODE2/2352, Joliet names), walks the tree
+  once (662 files), adds 16 CD-DA tracks and the docs as virtual assets.
+* `openDisc(source)`, folder: the catalogue is the file listing, with paths upper-cased so that look-ups by
+  directory and name behave as on the CD; files are fetched or read whole. No CD audio, no CD-only extras.
 * Two sources: `rawSource` (each read = one Range request; used for audio) and `source` (64 KiB × 256
   block LRU for ISO metadata and small files). File reads are single contiguous ranges.
 * The bin's size comes from a 1-byte Range probe: every request the app makes to NITRO.bin is a 206 range read.
@@ -369,5 +382,8 @@ Esc focus, ⌘K, the CD player (play, seek, next: AudioContext time advances), S
 (plays, Space pauses) and the MIDI song. It records console errors/warnings, uncaught exceptions, failed or
 non-206 requests to NITRO.bin, any request under `/game/NITRO/` (forbidden), renders slower than 1.5 s, boot
 timings and heap/cache sizes, and writes `extracted/smoke-report.json`. Exit code 1 on any hard problem.
+`npm run smoke -- --src=folder` does the same pass reading the game from `game/NITRO/` (then any request under
+`/game/CD/` is the forbidden one, and the CD player must stay hidden). `node tools/smoke-viewer-source.mjs`
+checks every way of supplying the data: next to the page or chosen in the browser, image or folder.
 
 `npm run dev` opens a browser tab for humans; set `NO_OPEN=1` (or `CI=1`) to suppress it in automation.

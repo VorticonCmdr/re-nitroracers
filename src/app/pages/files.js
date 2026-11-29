@@ -40,7 +40,7 @@ export function renderFiles(page, app, route) {
 
   const split = createSplit(page, { side: 'start', size: 260, min: 180, max: 420, storageKey: 'tree', autoCollapseBelow: 620 });
   const tree = h('ul.tree', { role: 'tree', 'aria-label': 'Disc directory tree' });
-  split.side.append(h('div.tree-pane', h('div.tree-head', icon('disc', 14), h('span', `${disc.volume.id} · ISO 9660`)), tree));
+  split.side.append(h('div.tree-pane', h('div.tree-head', icon(disc.kind === 'cd' ? 'disc' : 'folder', 14), h('span', `${disc.volume.id} · ${disc.kind === 'cd' ? 'ISO 9660' : 'folder'}`)), tree));
 
   function nodeEl(n, level) {
     const has = n.children.length > 0;

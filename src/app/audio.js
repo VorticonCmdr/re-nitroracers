@@ -128,6 +128,7 @@ export function createAudioService({ disc, settings }) {
     if (playing) play(track.number, sec); else state.set({ position: Math.max(0, Math.min(sec, track.durationSec)) });
   }
   function step(dir) {
+    if (!tracks.length) return; // a folder has no CD audio
     const { track } = state.get();
     if (dir < 0 && track && position() > 3) return seek(0);
     const i = track ? tracks.findIndex((t) => t.number === track.number) : -1;
@@ -159,6 +160,7 @@ export function createAudioService({ disc, settings }) {
     const key = `${number}:${points}`;
     if (peakCache.has(key)) return peakCache.get(key);
     const track = disc.audioTracks.find((t) => t.number === Number(number));
+    if (!track) return null;
     const out = { points, peak: new Float32Array(points), rms: new Float32Array(points), done: new Uint8Array(points), progress: 0, ...createEmitter() };
     peakCache.set(key, out);
     const total = frames(track), per = total / points;

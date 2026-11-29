@@ -58,6 +58,7 @@ function discMap(disc, app) {
 export function renderOverview(page, app) {
   const { disc, ctx } = app;
   app.setCrumbs([{ label: 'Overview' }]);
+  const isCd = disc.kind === 'cd';
   const iso = disc.assets.filter((a) => a.source === 'iso');
   const dataBytes = iso.reduce((s, a) => s + a.size, 0);
   const audioSec = disc.audioTracks.reduce((s, t) => s + (t.durationSec || 0), 0);
@@ -88,7 +89,7 @@ export function renderOverview(page, app) {
   }
 
   function heroVisual() {
-    const wrap = h('div.hero-visual', discMap(disc, app));
+    const wrap = h('div.hero-visual', disc.tracks.length ? discMap(disc, app) : null); // no disc layout for a folder
     // If a plug-in can render the title screen, it becomes the hero art (the disc peeks out behind it).
     const title = disc.get('PICTURES/TITLE.LB_');
     const t = title && app.registry.thumbnail(title, ctx, { priority: -1 });
@@ -96,7 +97,7 @@ export function renderOverview(page, app) {
       if (!bmp || !wrap.isConnected) return;
       const c = thumbCanvas(bmp, { pixelated: false });
       wrap.classList.add('with-art');
-      wrap.prepend(h('a.hero-art', { href: routes.asset(title), attrs: { 'data-tip': 'PICTURES/TITLE.LB_ — decoded from the CD' } }, c));
+      wrap.prepend(h('a.hero-art', { href: routes.asset(title), attrs: { 'data-tip': `PICTURES/TITLE.LB_ — decoded from the ${disc.kind === 'cd' ? 'CD' : 'folder'}` } }, c));
     });
     return wrap;
   }
@@ -107,22 +108,26 @@ export function renderOverview(page, app) {
     h('div.hero-text',
       h('div.eyebrow', 'CD-ROM · 1997 · MS-DOS / Windows 95'),
       h('h1.hero-title', h('span', 'Nitro'), h('span', 'Racers')),
-      h('p.hero-lede', 'A top-down arcade racer by Torc Interactive: 30 tracks drawn as 640×480 DeluxePaint screens, rotated car sprites, a pit-crew shop, and a 45-minute CD-audio soundtrack. Everything here is decoded live from your CD image.'),
+      h('p.hero-lede', 'A top-down arcade racer by Torc Interactive: 30 tracks drawn as 640×480 DeluxePaint screens, rotated car sprites, a pit-crew shop, and a 45-minute CD-audio soundtrack. Everything here is decoded live from your ' + (isCd ? 'CD image.' : 'game folder.')),
       h('div.hero-actions',
         h('a.btn.btn-accent.btn-md', { href: routes.category('tracks') }, icon('track', 16), h('span', 'Browse tracks')),
-        h('button.btn.btn-subtle.btn-md', { type: 'button', on: { click: () => app.audio.music.play(disc.audioTracks[0]?.number) } }, icon('play', 14), h('span', 'Play soundtrack')),
+        disc.audioTracks.length ? h('button.btn.btn-subtle.btn-md', { type: 'button', on: { click: () => app.audio.music.play(disc.audioTracks[0]?.number) } }, icon('play', 14), h('span', 'Play soundtrack')) : null,
         h('a.btn.btn-ghost.btn-md', { href: routes.asset('README.TXT') }, icon('text', 16), h('span', 'README')))),
     heroVisual());
 
-  const stats = h('section.stats',
+  const stats = isCd ? h('section.stats',
     statTile('Volume', disc.volume.id || '—', `${disc.volume.system}${disc.volume.xa ? ' · XA' : ''}`),
-    statTile('Image', formatBytes(disc.size), `${formatInt(disc.size / 2352)} raw sectors`),
+    statTile('Image', formatBytes(disc.size), `${formatInt(disc.size / (disc.dataTrack?.sectorSize || 2352))} ${disc.dataTrack?.sectorSize === 2048 ? '' : 'raw '}sectors`),
     statTile('Data track', formatBytes(dataBytes), `${formatInt(iso.length)} files · ${disc.dirs.length} folders`),
     statTile('Soundtrack', formatTime(audioSec), `${disc.audioTracks.length} CD-DA tracks`),
-    statTile('Mastered', created ? `${created[1]}-${created[2]}-${created[3]}` : '—', disc.volume.publisher || disc.volume.application || 'ISO 9660'));
+    statTile('Mastered', created ? `${created[1]}-${created[2]}-${created[3]}` : '—', disc.volume.publisher || disc.volume.application || 'ISO 9660'))
+    : h('section.stats',
+      statTile('Source', disc.label, disc.local ? 'folder chosen in the browser' : `folder at ${disc.dirUrl}`),
+      statTile('Game files', formatBytes(dataBytes), `${formatInt(iso.length)} files · ${disc.dirs.length} folders`),
+      statTile('Soundtrack', '—', 'CD audio: needs the CD image'));
 
   const breakdown = h('section.panel',
-    h('div.panel-head', h('h2', 'What’s on the data track'), h('span.dim', 'bytes on disc, by category')),
+    h('div.panel-head', h('h2', isCd ? 'What’s on the data track' : 'What’s in the folder'), h('span.dim', isCd ? 'bytes on disc, by category' : 'bytes, by category')),
     h('div.bars', { role: 'table', 'aria-label': 'Size by category' }, rows.map(([id, e]) => {
       const href = id === 'system' ? routes.files('') : routes.category(id);
       return h('a.bar-row', { href, role: 'row', attrs: { 'data-tip': `${catTitle(id)}: ${formatBytes(e.bytes)} in ${e.n} files (${((e.bytes / dataBytes) * 100).toFixed(1)}%)` } },
@@ -148,7 +153,11 @@ export function renderOverview(page, app) {
     return card;
   }));
 
-  const soundtrack = h('section.panel',
+  const soundtrack = !disc.audioTracks.length ? h('section.panel',
+    h('div.panel-head', h('h2', 'Soundtrack'), h('span.dim', 'CD audio')),
+    h('p.dim', isCd ? 'This image was opened without a cue sheet, so its audio tracks are not known. Choose the .bin together with its .cue to get the soundtrack.'
+      : 'The soundtrack is CD audio, which a folder does not have. Open the CD image (.bin + .cue) to hear it.'))
+    : h('section.panel',
     h('div.panel-head', h('h2', 'Soundtrack'), h('span.dim', disc.listing?.credits?.all ? `written by ${disc.listing.credits.all}` : 'CD audio')),
     h('ol.tracklist', disc.audioTracks.map((t) => h('li',
       h('button.tl-play', { type: 'button', 'aria-label': `Play ${t.title}`, on: { click: () => app.audio.music.play(t.number) } }, icon('play', 12)),

@@ -1,22 +1,28 @@
 # Nitro Racers asset viewer
 
 A browser workbench for the assets of the 1997 DOS racing game *Nitro Racers* (Torc Interactive), plus the
-reverse-engineering notes behind it. The viewer reads your own copy of the original CD image **at runtime**: it decodes
-the ISO 9660 file system, the game's compressed files and the CD audio in the browser. Nothing is pre-extracted,
-converted or bundled.
+reverse-engineering notes behind it. The viewer reads your own copy of the game **at runtime** — the original CD image
+or a folder with the game's files: it decodes the ISO 9660 file system, the game's compressed files and the CD audio in
+the browser. Nothing is pre-extracted, converted or bundled.
 
 ## Quick start
 
-Requirements: Node.js (current LTS or newer) and your own image of the game CD.
+Requirements: Node.js (current LTS or newer) and your own copy of the game: an image of the CD, or a folder with its
+files.
 
-1. Put the CD image here (the `game/` folder is gitignored and is never copied into `dist/`):
+1. Put the game data here (the `game/` folder is gitignored and is never copied into `dist/`). One of the two is
+   enough; the CD image is the complete one (it also has the soundtrack and the CD-only extras):
 
    ```
    game/
-   └─ CD/
-      ├─ NITRO.bin   raw 2352-byte sectors, about 547 MB
-      └─ NITRO.cue
+   ├─ CD/
+   │  ├─ NITRO.bin   raw 2352-byte sectors, about 547 MB
+   │  └─ NITRO.cue
+   └─ NITRO/         or the game's files: NITRO.EXE, TRACKS/, SPRITES/, ...
    ```
+
+   You can also skip this step and choose the folder or the image in the browser: see
+   [Game data: CD image or folder](#game-data-cd-image-or-folder).
 
 2. Install and start:
 
@@ -32,12 +38,56 @@ Requirements: Node.js (current LTS or newer) and your own image of the game CD.
    npm run preview    # serve dist/ with the same /game/... middleware as dev
    ```
 
-If the image is missing, the viewer shows a "CD image not found" screen with the expected layout.
+If no game data is found, the viewer shows a "Game data not found" screen where you can choose a folder or a CD image.
+
+## Game data: CD image or folder
+
+Both pages (`viewer.html` and the playable port `game.html`) read the game from one of two kinds of source, and each
+can either sit next to the page or be chosen in the browser:
+
+| Source | Next to the page (fetched over HTTP) | Chosen in the browser (read locally, nothing is uploaded) |
+| --- | --- | --- |
+| **CD image**: `.bin` + `.cue` | `game/CD/NITRO.bin` + `NITRO.cue`; the server must support Range requests | **Choose CD image…**: select the `.bin` and its `.cue` together |
+| **Folder**: the CD's files as a directory tree (the CD contents, or an installed copy: `NITRO.EXE`, `TRACKS/`, `SPRITES/`, …) | `game/NITRO/`; plain whole-file requests | **Choose game folder…**: that folder or a parent of it |
+
+On start a page looks for the CD image, then for the folder. If it finds neither (for example when `game.html` is
+opened straight from disk as a `file://` page) it shows the chooser, and a folder or image can also be dropped onto
+the page. The chooser is reachable later too: **Change game data…** at the bottom of the viewer's sidebar, and
+**📂 Game data…** in the port's classic menu. A chosen source lasts until the page is reloaded, because browsers do not
+let a page keep access to local files.
+
+URL parameters, for both pages: `?src=cd`, `?src=folder` or `?src=pick` force one kind (`pick` always asks);
+`?cd=<url of the .bin>` and `?folder=<url of the folder>` point at other locations. The `.cue` is expected beside the
+`.bin` (the viewer also takes `?cue=<url>`, and `?bin=` as an older name for `?cd=`).
+
+A folder holds no CD audio and none of the CD-only extras (manual, GameGuru, bundled installers). What each page does
+about that, and the other differences:
+
+| | `viewer.html` | `game.html` |
+| --- | --- | --- |
+| Folder over HTTP | needs the listing the dev / preview server provides (`/game/NITRO/?recursive=1`). On another server, choose the folder in the browser | works on any static server (files are asked for by name). Names must be all upper case, as on the CD, or all lower case |
+| Music in folder mode | none: the soundtrack pages and the CD player need the image | from a CD image if one is available as well (next to the page, or a `.bin` + `.cue` inside the chosen folder); else from ripped tracks; else no music |
+| Image and folder both in the chosen selection | the image is used (it is the complete one) | the folder is used for the files, the image for the music |
+| Image without a `.cue` | opens, without the soundtrack | opens, without music |
+| Cooked 2048-byte `.iso` | opens (data only) | not read: extract it and use the folder |
+
+Ripped tracks for `game.html` are audio files (`ogg`, `opus`, `mp3`, `flac`, `wav`, `m4a`) numbered like the CD's
+tracks. Track 1 is the data track, so the music is `02`…`17`. In a chosen folder they can be anywhere and are matched
+by the last number in the file name (`track02.ogg`, `03 - title.mp3`); over HTTP they must be `MUSIC/TRACK02.OGG` …
+(or `.MP3`, `.FLAC`, `.WAV`) inside the game folder.
+
+How it works: in the viewer, `src/app/source.js` finds or builds the source and `src/app/data.js` turns either kind
+into the same catalogue, so no viewer knows which one it reads. In the port's engine (`rust/src/cd.rs`) the two differ
+only in what a cache miss asks the page for: a byte range of the image (the ISO 9660 file system is walked in Rust) or
+a whole file by path. `tools/smoke-viewer-source.mjs` and `tools/smoke-source.mjs` check every way of supplying the
+data and that both kinds decode to the same bytes and pixels; `npm run smoke -- --src=folder` runs the whole viewer
+smoke test from the folder.
 
 ## Playable port — `game.html`
 
 `game.html` is a standalone, **Rust → WebAssembly** reimplementation of the game that plays in the browser. Like the
-viewer it reads everything **live** from your `game/CD/NITRO.bin`: the ISO 9660 file system, LZSS decompression, IFF
+viewer it reads everything **live** from your own copy of the game — the CD image `game/CD/NITRO.bin` or a folder with
+the game's files (see [Game data: CD image or folder](#game-data-cd-image-or-folder)): the ISO 9660 file system, LZSS decompression, IFF
 pictures, sprite sets, bitmap fonts, the per-track DATA logic grids, the computer-car racing lines, the start-grid and
 racing-line schedule tables inside `NITRO.EXE`, and the CD audio soundtrack — all decoded in Rust/wasm. Nothing is
 pre-extracted; the wasm module is embedded in the page, so `game.html` is a single self-contained file.
@@ -127,7 +177,9 @@ live in `rust/src/` (`cd.rs` ISO/LZSS, `fmt.rs` IFF/sprite/font/EXE tables, `gam
 
 `tools/vite-serve-game.mjs` is a small Vite plugin, active in `dev` and `preview`. It serves `game/` under `/game/`
 with HTTP Range support (`206 Partial Content`), so the browser reads only the bytes it needs from
-`/game/CD/NITRO.bin`. The viewer itself only requests `/game/CD/NITRO.bin` and `/game/CD/NITRO.cue`.
+`/game/CD/NITRO.bin`. With the CD image present the viewer only requests `/game/CD/NITRO.bin` and `/game/CD/NITRO.cue`.
+For a folder it also answers `/game/NITRO/?recursive=1` with a JSON listing of the files, which the viewer needs because
+a browser cannot list a directory.
 For a static deployment, put `game/CD/` next to `dist/viewer.html` on any web server that supports Range requests.
 
 ### Analysis scripts (optional)

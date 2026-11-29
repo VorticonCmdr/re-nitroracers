@@ -33,7 +33,10 @@ export function mountShell(root, app) {
 
   // ---------- top bar
   const crumbs = h('nav.crumbs', { 'aria-label': 'Breadcrumb' });
-  const net = h('div.netmeter.mono', { attrs: { 'data-tip': 'Bytes read from NITRO.bin via HTTP Range requests this session' } });
+  const meterTip = disc.kind === 'cd'
+    ? (disc.local ? `Bytes read from ${disc.label} (a local file) this session` : `Bytes read from ${disc.label} via HTTP Range requests this session`)
+    : (disc.local ? 'Bytes read from the chosen game folder this session' : 'Bytes fetched from the game folder (whole files) this session');
+  const net = h('div.netmeter.mono', { attrs: { 'data-tip': meterTip } });
   const updateNet = () => { net.replaceChildren(h('span.net-dot', { class: netStats.inflight ? 'busy' : '' }), `${formatBytes(netStats.bytes)}`, h('span.dim', ` · ${formatInt(netStats.requests)} req`)); };
   netStats.on('change', (() => { let t = 0; return () => { if (!t) t = setTimeout(() => { t = 0; updateNet(); }, 150); }; })());
   updateNet();
@@ -62,8 +65,10 @@ export function mountShell(root, app) {
       return li;
     })),
     h('div.rail-foot',
-      h('div.rail-disc', icon('disc', 14), h('span', `${disc.volume.id || 'CD'} · ${formatBytes(disc.size)}`)),
-      h('div.rail-disc.dim', `${isoCount} files · ${disc.audioTracks.length} audio tracks`)));
+      h('div.rail-disc', icon(disc.kind === 'cd' ? 'disc' : 'folder', 14), h('span', `${disc.volume.id || 'CD'} · ${formatBytes(disc.size)}`)),
+      h('div.rail-disc.dim', disc.kind === 'cd' ? `${isoCount} files · ${disc.audioTracks.length} audio tracks` : `${isoCount} files · folder, no CD audio`),
+      // Reloads onto the chooser: a page cannot keep access to local files, and a fresh start drops every cache.
+      h('a.rail-src', { href: '#', attrs: { 'data-tip': 'Read the game from another CD image or folder' }, on: { click: (e) => { e.preventDefault(); const u = new URL(location.href); u.searchParams.set('src', 'pick'); location.assign(u); } } }, 'Change game data…')));
   rail.addEventListener('click', (e) => { if (e.target.closest('a')) root.classList.remove('rail-open'); });
 
   const outlet = h('main.outlet', { id: 'main', tabindex: '-1' });

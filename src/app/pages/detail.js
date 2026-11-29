@@ -99,10 +99,10 @@ export function renderDetail(page, app, route) {
     h('a.back', { href: listHref, attrs: { 'data-tip': `Back to ${backLabel}`, 'data-kbd': 'Esc' } }, icon('chevronLeft', 16), h('span', backLabel)),
     h('div.detail-id', h('span.detail-icon', icon(isItem ? cat?.icon || 'file' : assetIcon(asset), 18)), h('div.detail-names', titleEl, subEl)),
     !isItem ? h('span.pill', asset.source === 'cdda' ? 'CD-DA' : asset.ext || 'FILE') : null,
-    !isItem && asset.compressed ? h('span.pill.pill-accent', { attrs: { 'data-tip': 'Stored LZSS-compressed on the CD; decompressed in the browser' } }, 'LZSS') : null,
+    !isItem && asset.compressed ? h('span.pill.pill-accent', { attrs: { 'data-tip': 'Stored LZSS-compressed; decompressed in the browser' } }, 'LZSS') : null,
     !isItem && asset.cdOnly ? h('span.pill', { attrs: { 'data-tip': 'Only on the CD, not installed with the game' } }, 'CD-only') : null,
     h('div.spacer'), actions,
-    !isItem && asset.source === 'iso' ? button({ icon: 'download', title: 'Download original file from the CD', size: 'sm', onClick: async () => download(new Blob([await disc.readFile(asset)]), asset.name) }) : null,
+    !isItem && asset.source === 'iso' ? button({ icon: 'download', title: disc.kind === 'cd' ? 'Download original file from the CD' : 'Download original file', size: 'sm', onClick: async () => download(new Blob([await disc.readFile(asset)]), asset.name) }) : null,
     button({ icon: 'hash', title: 'Copy link to this view', size: 'sm', onClick: async () => { if (await copyText(location.href)) toast('Link copied', { timeout: 1500 }); } }),
     h('div.pager', prevBtn, posEl, nextBtn), inspBtn);
 
@@ -157,15 +157,18 @@ export function renderDetail(page, app, route) {
       ] }];
     }
     if (a.source === 'doc') return [{ title: 'Document', rows: [{ label: 'Title', value: a.title }, { label: 'Path', value: a.path.replace('@docs/', 'docs/'), mono: true, copy: true }, { label: 'Size', value: formatBytes(a.size) }] }];
-    const binOff = (disc.dataTrack.startLba + a.lba) * 2352;
+    // Sector facts exist only when the file was read out of a CD image; a folder has none.
+    const onCd = disc.kind === 'cd' && a.lba != null;
+    const binOff = onCd ? (disc.dataTrack.startLba + a.lba) * (disc.dataTrack.sectorSize || 2352) : 0;
     return [
       { title: 'File', rows: [
-        { label: 'CD path', value: a.path, mono: true, copy: true },
+        { label: onCd ? 'CD path' : 'Path', value: a.path, mono: true, copy: true },
         { label: 'Folder', value: h('a.link', { href: routes.files(a.dir, { focus: a.id }) }, a.dir ? `${a.dir}/` : '/ (root)') },
         { label: 'Category', value: categoryById[a.category] ? h('a.link', { href: routes.category(a.category) }, categoryById[a.category].title) : 'Uncategorised' },
-        { label: 'LBA', value: `${a.lba} (${disc.msf(a.lba)})`, mono: true, hint: 'Logical block address inside the data track' },
-        { label: 'Bin offset', value: `0x${binOff.toString(16).toUpperCase()}`, mono: true, copy: String(binOff), hint: 'Byte offset of the first raw sector in NITRO.bin' },
-        { label: 'Sectors', value: formatInt(a.sectors), mono: true },
+        onCd ? { label: 'LBA', value: `${a.lba} (${disc.msf(a.lba)})`, mono: true, hint: 'Logical block address inside the data track' } : null,
+        onCd ? { label: 'Bin offset', value: `0x${binOff.toString(16).toUpperCase()}`, mono: true, copy: String(binOff), hint: `Byte offset of the first sector in ${disc.label}` } : null,
+        onCd ? { label: 'Sectors', value: formatInt(a.sectors), mono: true } : null,
+        onCd ? null : { label: 'Source', value: disc.local ? `chosen folder “${disc.label}”` : `folder ${disc.dirUrl}`, hint: 'Read as a plain file, not out of a CD image' },
         { label: 'Date', value: a.date && !isNaN(a.date) ? a.date.toISOString().slice(0, 16).replace('T', ' ') : null, mono: true },
         a.cdOnly ? { label: 'Origin', value: 'CD-only extra', tone: 'warn' } : null,
       ] },

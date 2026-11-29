@@ -1,7 +1,8 @@
 //! Nitro Racers (1997) — in-browser reimplementation.
 //!
-//! Reads the original CD image (game/CD/NITRO.bin) live: ISO9660 + LZSS + IFF/sprite/
-//! font/trackdata/path decoding, plus car physics, AI and rendering, all in Rust/wasm.
+//! Reads the original game data live - the CD image (game/CD/NITRO.bin: ISO9660 walked here) or a
+//! folder holding the CD's files (see cd.rs) - and does LZSS + IFF/sprite/font/trackdata/path
+//! decoding, plus car physics, AI and rendering, all in Rust/wasm.
 //! Ground truth: docs/findings/*.md and the JS decoders in src/formats, src/cd.
 
 use std::collections::BTreeMap;
@@ -47,6 +48,8 @@ pub struct State {
     pub game: Game,
     /// scratch buffer handed to JS for providing fetched bytes / reading results
     pub scratch: Vec<u8>,
+    /// second buffer for the path that goes with a cd_provide_file call
+    pub path_buf: Vec<u8>,
 }
 
 static mut STATE: Option<State> = None;
@@ -59,6 +62,7 @@ pub(crate) fn st() -> &'static mut State {
                 cd: Cd::new(),
                 game: Game::new(),
                 scratch: Vec::new(),
+                path_buf: Vec::new(),
             });
         }
         s.as_mut().unwrap()
@@ -91,6 +95,39 @@ pub extern "C" fn cd_pending_len() -> u32 { st().cd.pending.map(|(_, l)| l).unwr
 pub extern "C" fn cd_provide(off: u32, ptr: *const u8, len: u32) {
     let bytes = unsafe { std::slice::from_raw_parts(ptr, len as usize) };
     st().cd.provide(off, bytes);
+}
+
+/// Switch the data source: 0 = raw CD image (byte ranges), 1 = folder (whole files by path).
+#[no_mangle]
+pub extern "C" fn cd_set_folder(on: u32) { st().cd.folder = on != 0; }
+
+/// Folder mode: the path wanted by the last miss (upper case, '/' separated; not NUL terminated).
+#[no_mangle]
+pub extern "C" fn cd_pending_path_ptr() -> *const u8 {
+    st().cd.pending_path.as_ref().map(|p| p.as_ptr()).unwrap_or(core::ptr::null())
+}
+#[no_mangle]
+pub extern "C" fn cd_pending_path_len() -> u32 { st().cd.pending_path.as_ref().map(|p| p.len() as u32).unwrap_or(0) }
+
+/// Folder mode: buffer JS writes a path into before cd_provide_file (separate from the data scratch).
+#[no_mangle]
+pub extern "C" fn cd_path_buf(len: usize) -> *mut u8 {
+    let s = st();
+    s.path_buf = vec![0u8; len];
+    s.path_buf.as_mut_ptr()
+}
+
+/// Folder mode: JS supplies the whole file for the path in the path buffer; found = 0 means it does not exist.
+#[no_mangle]
+pub extern "C" fn cd_provide_file(ptr: *const u8, len: u32, found: u32) {
+    let s = st();
+    let path = String::from_utf8_lossy(&s.path_buf).into_owned();
+    if found != 0 {
+        let bytes = if len == 0 { &[][..] } else { unsafe { std::slice::from_raw_parts(ptr, len as usize) } };
+        s.cd.provide_file(&path, Some(bytes));
+    } else {
+        s.cd.provide_file(&path, None);
+    }
 }
 
 // ---------------------------------------------------------------- track load

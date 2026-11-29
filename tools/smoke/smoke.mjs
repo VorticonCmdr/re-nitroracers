@@ -6,6 +6,8 @@
 //   npm run smoke -- --only=SPRITES    only assets whose id matches the RegExp
 //   npm run smoke -- --shots           also take the representative screenshots (extracted/smoke-shots/)
 //   npm run smoke -- --no-assets       skip the per-asset pass (boot, pages, media, shots only)
+//   npm run smoke -- --src=folder      read the game from the folder game/NITRO/ instead of the CD image
+//                                      (no CD audio there: the soundtrack checks are skipped)
 //
 // Report: extracted/smoke-report.json (gitignored). Exit code 1 when anything failed.
 // The server is started in-process with the browser-opening behaviour suppressed and stopped at the end.
@@ -22,6 +24,7 @@ const args = Object.fromEntries(process.argv.slice(2).map((a) => { const [k, v] 
 const PORT = Number(args.port || (args.preview ? 5198 : 5197));
 const SLOW_MS = 1500;
 const ONLY = args.only ? new RegExp(args.only, 'i') : null;
+const FOLDER = args.src === 'folder'; // the folder must then be the only thing read: any request to the image is a problem
 process.env.NO_OPEN = '1';
 
 const log = (...a) => console.log(...a);
@@ -86,7 +89,8 @@ try {
   page.on('request', (r) => {
     net.requests++;
     const u = new URL(r.url());
-    if (u.pathname.startsWith('/game/NITRO/')) { net.nitroDir.push(u.pathname); problem('forbidden-request', where, u.pathname); }
+    if (!FOLDER && u.pathname.startsWith('/game/NITRO/')) { net.nitroDir.push(u.pathname); problem('forbidden-request', where, u.pathname); }
+    if (FOLDER && u.pathname.startsWith('/game/CD/')) { net.nitroDir.push(u.pathname); problem('forbidden-request', where, u.pathname); }
   });
   page.on('response', async (r) => {
     const u = new URL(r.url());
@@ -117,7 +121,7 @@ try {
 
   // ---------------- boot
   const bootT = Date.now();
-  await page.goto(server.url, { waitUntil: 'domcontentloaded' });
+  await page.goto(server.url + (FOLDER ? '?src=folder' : ''), { waitUntil: 'domcontentloaded' });
   await page.waitForSelector('.app .rail', { timeout: 30000 });
   const shellMs = Date.now() - bootT;
   await page.waitForSelector('.overview .catgrid', { timeout: 30000 });
@@ -173,7 +177,7 @@ try {
     const info = await page.evaluate(() => ({ cards: document.querySelectorAll('.page a[href], .vgrid-item').length, segFiles: [...document.querySelectorAll('.page-head .seg button, .page-head [role=radio]')].map((b) => b.textContent) }));
     report.pages.push({ hash: hsh, ms: Date.now() - t, error: err, ...info });
     if (err) problem('page-error', where, err);
-    if (info.cards === 0) problem('page-empty', where, 'no cards / links rendered');
+    if (info.cards === 0 && !(FOLDER && hsh === '#/c/extras')) problem('page-empty', where, 'no cards / links rendered'); // the extras are CD-only
   }
   log(`[${elapsed()}] ${report.pages.length} pages visited`);
 
@@ -290,7 +294,16 @@ try {
   }
 
   // ---------------- CD music: play, seek, next
-  {
+  if (FOLDER) {
+    // no CD audio in a folder: the player must be hidden and the music keys harmless
+    where = 'music';
+    await go('#/');
+    await page.keyboard.press('m'); await page.keyboard.press('.');
+    await page.waitForTimeout(300);
+    const m = await page.evaluate(() => ({ hidden: document.querySelector('.player')?.hidden, tracks: window.nitro.audio.music.tracks.length, playing: window.nitro.audio.music.state.get().playing }));
+    report.media.music = m;
+    if (!m.hidden || m.tracks || m.playing) problem('music', where, `folder mode should have no CD player: ${JSON.stringify(m)}`);
+  } else {
     where = 'music';
     const before = net.bin.length;
     await go('#/');
@@ -367,7 +380,7 @@ try {
     binRequests: bin.length, binNon206: net.binNon206.length, binBytes: bin.reduce((s, x) => s + (x.bytes || 0), 0),
     nitroDirRequests: net.nitroDir.length, failed: net.failed.length, httpErrors: net.http4xx.length, totalRequests: net.requests,
   };
-  if (net.nitroDir.length) problem('forbidden-request', 'summary', `${net.nitroDir.length} requests to /game/NITRO/`);
+  if (net.nitroDir.length) problem('forbidden-request', 'summary', `${net.nitroDir.length} requests to ${FOLDER ? '/game/CD/' : '/game/NITRO/'}`);
 
   // ---------------- screenshots
   if (args.shots) {
@@ -399,7 +412,7 @@ try {
     await shot('18-sfx', '#/f/SFX/ENGINE1.RAW');
     await shot('19-song', '#/f/TEST.HMP', { wait: 2500 });
     await shot('20-bank', '#/f/MELODIC.BNK');
-    await shot('21-cdtrack', '#/f/@audio/05', { wait: 3500 });
+    if (!FOLDER) await shot('21-cdtrack', '#/f/@audio/05', { wait: 3500 });
     await shot('22-path', '#/f/PATHS/P_05_00.BI_');
     await shot('23-trackdata', '#/f/DATA/TRACK05.DA_');
     await shot('24-grd', '#/f/MOTION/DEFAULT.GRD');

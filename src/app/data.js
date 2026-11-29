@@ -1,16 +1,16 @@
-// Data layer: opens the CD image ONCE (HTTP Range reads of /game/CD/NITRO.bin + .cue), builds the
-// asset catalogue from the ISO9660 tree at runtime, and serves file bytes with an LRU cache and
-// in-flight de-duplication. Nothing is pre-extracted: every byte comes from the bin.
+// Data layer: opens the game data ONCE and builds the asset catalogue at runtime, then serves file
+// bytes with an LRU cache and in-flight de-duplication. Nothing is pre-extracted.
+// The data is either a CD image (HTTP Range reads of /game/CD/NITRO.bin + .cue, or a local file: the
+// catalogue is the ISO9660 tree, every byte comes from the bin) or a folder with the CD's files
+// (fetched or read whole, by path). See ./source.js for how a source is found or chosen.
 import { openCd, lbaToMsf } from '../cd/index.js';
 import { guessFromName, sniff } from '../formats/detect.js';
 import { decompress, isCompressed, uncompressedSize } from '../formats/lz.js';
-import { createRangeSource, cachedSource } from './source.js';
+import { cachedSource } from './source.js';
 import { categorize, EXTRA_DIRS } from './categories.js';
 import { DOCS, loadDocs } from './docs.js';
 import { decodeText } from './encoding.js';
 
-export const BIN_URL = '/game/CD/NITRO.bin';
-export const CUE_URL = '/game/CD/NITRO.cue';
 const LZ_EXT = new Set(['LB_', 'AN_', 'SP_', 'FN_', 'BI_', 'DA_']);
 
 /** Byte-budgeted LRU of promises with in-flight de-dupe. */
@@ -82,33 +82,43 @@ function docAsset(d) {
 }
 
 /**
- * Open the disc and build the catalogue.
+ * Open the game data and build the catalogue.
+ * @param {object} found  a source from ./source.js (findSource / sourceFromFiles)
  * @returns {Promise<Disc>} see docs/ARCHITECTURE.md "ctx.data"
  */
-export async function openDisc({ binUrl = BIN_URL, cueUrl = CUE_URL, onProgress } = {}) {
-  onProgress?.('Locating CD image…');
-  let cueText;
-  let cueRes;
-  try { cueRes = await fetch(cueUrl, { cache: 'no-store' }); } catch (e) { throw Object.assign(new Error('Cannot reach the dev server'), { code: 'network', cause: e }); }
-  cueText = cueRes.ok ? await cueRes.text() : null;
-  if (!cueRes.ok || /<html/i.test(cueText.slice(0, 200)) || !/TRACK\s+\d+/i.test(cueText)) {
-    throw Object.assign(new Error(`${cueUrl} not found`), { code: 'missing', url: cueUrl });
-  }
+export async function openDisc(found, { onProgress } = {}) {
   const docsP = loadDocs(); // in parallel with the disc reads
-  const raw = await createRangeSource(binUrl);
-  const source = cachedSource(raw);
-  onProgress?.('Reading ISO 9660 volume…');
-  const cd = await openCd(source, cueText);
-  if (!cd.iso) throw Object.assign(new Error('No data track found in the cue sheet'), { code: 'format' });
-  onProgress?.('Walking the directory tree…');
-  const entries = await cd.iso.walk({ includeDirs: true });
-  const dirs = entries.filter((e) => e.isDir).map((e) => e.path);
-  const files = entries.filter((e) => !e.isDir);
+  const isCd = found.kind === 'cd';
+  let cd = null, raw = null, source = null, dirs, files, readEntry, readEntryRange;
+  if (isCd) {
+    raw = found.bin;
+    source = cachedSource(raw);
+    onProgress?.('Reading ISO 9660 volume…');
+    cd = await openCd(source, found.cueText);
+    if (!cd.iso) throw Object.assign(new Error('No data track found in the cue sheet'), { code: 'format' });
+    onProgress?.('Walking the directory tree…');
+    const entries = await cd.iso.walk({ includeDirs: true });
+    dirs = entries.filter((e) => e.isDir).map((e) => e.path);
+    files = entries.filter((e) => !e.isDir);
+    readEntry = (e) => cd.iso.readFile(e);
+    readEntryRange = (e, o, l) => cd.iso.readFileRange(e, o, l);
+  } else {
+    // Folder: the catalogue is the file list. Paths are upper-cased (as on the CD) so that every
+    // look-up by directory or name works whatever the folder's spelling; `file` keeps the real one.
+    onProgress?.('Listing the game folder…');
+    files = found.files.map((f) => ({ path: f.path.toUpperCase(), size: f.size, lba: null, sectors: null, date: f.date ?? null, file: f }));
+    const set = new Set();
+    for (const f of files) { let p = f.path; for (let i = p.lastIndexOf('/'); i > 0; i = p.lastIndexOf('/')) { p = p.slice(0, i); set.add(p); } }
+    dirs = [...set];
+    readEntry = (e) => found.read(e.file);
+    readEntryRange = found.readRange ? (e, o, l) => found.readRange(e.file, o, l) : null;
+  }
+  const audioTracks = cd ? cd.audioTracks : [];
 
   await docsP;
   const assets = [
     ...files.map(makeAsset).sort((a, b) => a.path.localeCompare(b.path)),
-    ...cd.audioTracks.map(audioAsset),
+    ...audioTracks.map(audioAsset),
     ...DOCS.map(docAsset),
   ];
   const byId = new Map(assets.map((a) => [a.id, a]));
@@ -125,7 +135,7 @@ export async function openDisc({ binUrl = BIN_URL, cueUrl = CUE_URL, onProgress 
     if (!a) return Promise.reject(new Error(`No such asset: ${pathOrAsset}`));
     if (a.source === 'doc') return Promise.resolve(new TextEncoder().encode(a.doc.text));
     if (a.source === 'cdda') return Promise.reject(new Error('CD audio tracks are streamed; use ctx.data.sourceFor(asset) or ctx.audio'));
-    return fileCache.get(a.id, () => cd.iso.readFile(a.entry).then((u8) => (u8.byteOffset || u8.length !== u8.buffer.byteLength ? u8.slice() : u8)));
+    return fileCache.get(a.id, () => readEntry(a.entry).then((u8) => (u8.byteOffset || u8.length !== u8.buffer.byteLength ? u8.slice() : u8)));
   }
 
   /** Bytes [offset, offset+length) of a disc file without reading the whole file. */
@@ -133,7 +143,8 @@ export async function openDisc({ binUrl = BIN_URL, cueUrl = CUE_URL, onProgress 
     const a = typeof pathOrAsset === 'string' ? get(pathOrAsset) : pathOrAsset;
     if (a.source === 'cdda') return raw.read(a.track.offset + offset, Math.min(length, a.size - offset));
     if (a.source === 'doc') return readFile(a).then((b) => b.subarray(offset, offset + length));
-    return cd.iso.readFileRange(a.entry, offset, length);
+    if (!readEntryRange) return readFile(a).then((b) => b.subarray(offset, offset + length));
+    return readEntryRange(a.entry, offset, length);
   }
 
   /**
@@ -179,15 +190,22 @@ export async function openDisc({ binUrl = BIN_URL, cueUrl = CUE_URL, onProgress 
   let readme = null;
   try { const r = get('README.TXT'); if (r) readme = (await readText(r)).text; } catch { /* optional */ }
 
+  const dataBytes = files.reduce((n, f) => n + f.size, 0);
   const disc = {
-    binUrl, cueUrl, size: raw.size, cue: cd.cue, tracks: cd.tracks, dataTrack: cd.dataTrack, audioTracks: cd.audioTracks,
-    listing: cd.listing, iso: cd.iso, readme,
-    volume: {
+    /** 'cd' | 'folder', a short name for it, and whether it was chosen in the browser (local files) or fetched. */
+    kind: found.kind, label: found.label, local: !!found.local,
+    binUrl: found.urls?.binUrl ?? null, cueUrl: found.urls?.cueUrl ?? null, dirUrl: found.urls?.dirUrl ?? null,
+    /** Bytes of the whole image (cd) or of all files (folder). */
+    size: isCd ? raw.size : dataBytes,
+    // CD-only facts: empty / null for a folder.
+    cue: cd?.cue ?? null, tracks: cd?.tracks ?? [], dataTrack: cd?.dataTrack ?? null, audioTracks,
+    listing: cd?.listing ?? null, iso: cd?.iso ?? null, readme,
+    volume: isCd ? {
       id: cd.iso.volumeId, system: cd.iso.systemId, publisher: cd.iso.publisherId, application: cd.iso.applicationId,
       created: cd.iso.creationDate, sectors: cd.iso.volumeSpaceSectors, xa: cd.iso.isXA, joliet: cd.iso.hasJoliet,
-    },
+    } : { id: found.label, system: 'Folder', publisher: null, application: null, created: null, sectors: null, xa: false, joliet: false },
     dirs, assets, get, readFile, readRange, readAsset, readText, sourceFor, detect,
-    /** Raw (uncached) and block-cached sources of the whole bin. Audio streaming should use `rawSource`. */
+    /** Raw (uncached) and block-cached sources of the whole bin (null for a folder). Audio streaming should use `rawSource`. */
     rawSource: raw, source,
     byCategory(id) { return assets.filter((a) => a.category === id); },
     /** Glob-ish lookup: find('TRACKS/TRACK*.LB_') or a RegExp. */

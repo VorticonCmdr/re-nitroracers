@@ -44,6 +44,8 @@ a.crumb:hover { color: var(--fg-0); }
 .rail-badge { font: 600 9.5px var(--font-ui); letter-spacing: .06em; color: var(--accent-hi); border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent); border-radius: 4px; padding: 0 4px; line-height: 14px; margin-left: 6px; }
 .rail-foot { margin-top: auto; padding: 16px 10px 4px; display: flex; flex-direction: column; gap: 4px; }
 .rail-disc { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--fg-2); font-family: var(--font-mono); }
+.rail-src { margin-top: 4px; font-size: 11px; color: var(--fg-2); text-decoration: underline; text-underline-offset: 2px; }
+.rail-src:hover, .rail-src:focus-visible { color: var(--accent); }
 .scrim { display: none; }
 
 /* ---------------------------------------------------------------- outlet & pages */
@@ -310,7 +312,10 @@ ul.plain { display: flex; flex-direction: column; gap: 4px; font-size: var(--fs-
 .boot-tree { background: var(--bg-0); border: 1px solid var(--line); border-radius: var(--r-2); padding: 12px 14px; margin: 0 0 12px; color: var(--fg-0); font-size: 12.5px; line-height: 1.55; }
 .boot-card details summary { cursor: pointer; color: var(--fg-2); font-size: var(--fs-12); }
 .boot-card details pre { font-size: 11px; color: var(--fg-2); white-space: pre-wrap; }
-.boot-actions { display: flex; justify-content: flex-end; }
+.boot-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.boot-pick { display: flex; flex-wrap: wrap; gap: 10px; margin: 2px 0 6px; }
+.boot-problem { color: var(--accent); font-weight: 600; }
+.boot.dropping .boot-card { outline: 2px dashed var(--accent); outline-offset: 6px; }
 
 /* ---------------------------------------------------------------- responsive */
 @media (max-width: 1180px) {

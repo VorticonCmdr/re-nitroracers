@@ -8,7 +8,8 @@
 //  - GET /game/<dir>/             -> JSON listing of that directory:
 //                                    [{ name, type: 'file'|'dir', size }]
 //  - GET /game/<dir>/?recursive=1 -> flat recursive JSON listing:
-//                                    [{ path, size }]  (path relative to <dir>)
+//                                    [{ path, size, mtime }]  (path relative to <dir>); the viewer
+//                                    uses it to read the game from a folder (/game/NITRO/)
 //
 // Path traversal outside game/ is rejected. Nothing is ever written to dist/.
 import fs from 'node:fs';
@@ -25,7 +26,7 @@ function listRecursive(dir, base = dir, out = []) {
     if (e.name.startsWith('.')) continue;
     const p = path.join(dir, e.name);
     if (e.isDirectory()) listRecursive(p, base, out);
-    else if (e.isFile()) out.push({ path: path.relative(base, p).split(path.sep).join('/'), size: fs.statSync(p).size });
+    else if (e.isFile()) { const st = fs.statSync(p); out.push({ path: path.relative(base, p).split(path.sep).join('/'), size: st.size, mtime: Math.floor(st.mtimeMs) }); }
   }
   return out;
 }

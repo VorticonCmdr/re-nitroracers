@@ -82,6 +82,14 @@
   #err { color:#ff8a7a; white-space:pre-wrap; font-family:ui-monospace,monospace; font-size:12px; }
   .loadbar { height:6px; background:var(--panel2); border-radius:4px; overflow:hidden; margin-top:8px; }
   .loadbar > div { height:100%; width:0; background:var(--accent); transition:width .15s; }
+  #pick { position:fixed; inset:0; z-index:50; display:none; align-items:center; justify-content:center; padding:16px;
+    background:rgba(4,6,9,.86); }
+  #pick .card { max-width:560px; width:100%; }
+  #pick h2 { margin:0 0 6px; font-size:18px; }
+  #pick p { margin:8px 0; }
+  #pick .pickRow { display:flex; gap:10px; flex-wrap:wrap; margin:14px 0 10px; }
+  #pickErr { color:#ff8a7a; white-space:pre-wrap; margin-top:8px; min-height:1.5em; }
+  body.dropping #pick, body.dropping #wrap, body.dropping #stage { outline:3px dashed var(--accent2); outline-offset:-6px; }
 </style>
 </head>
 <body>
@@ -89,7 +97,8 @@
   <h1><span class="flash">⚡</span> Nitro Racers <span class="muted" style="font-size:13px;font-weight:400">· Rust/wasm port</span></h1>
   <div class="sub">A reimplementation of the 1997 DOS racer (Torc Interactive). Everything — the ISO file system, LZSS, IFF
     pictures, sprites, fonts, track logic grids, racing lines and CD audio — is decoded live in Rust/wasm from your own
-    <code>game/CD/NITRO.bin</code>. Nothing is pre-extracted.</div>
+    copy of the game: the CD image (<code>game/CD/NITRO.bin</code>) or a folder with the game's files
+    (<code>game/NITRO/</code>). Nothing is pre-extracted.</div>
 
   <div id="menu" class="row">
     <div class="col card">
@@ -150,7 +159,8 @@
         <button class="primary" id="go">▶ Race</button>
         <button id="optionsBtn">⚙ Options</button>
         <button id="origMenuBtn" title="Switch to the game's own in-engine menus">◆ Original menu</button>
-        <span class="muted" id="status">Checking for CD image…</span>
+        <button id="srcBtn" title="Choose where the game data is read from">📂 Game data…</button>
+        <span class="muted" id="status">Looking for the game data…</span>
       </div>
       <div class="loadbar"><div id="loadfill"></div></div>
       <div id="err" style="margin-top:10px"></div>
@@ -202,10 +212,35 @@
   </div>
 </div>
 
+<div id="pick">
+  <div class="card">
+    <h2>Game data</h2>
+    <p class="muted">Nitro Racers runs from your own copy of the original game. The files are read in your
+      browser; nothing is uploaded.</p>
+    <div class="pickRow">
+      <button class="primary" id="pickDirBtn">📁 Choose game folder…</button>
+      <button id="pickImgBtn">💿 Choose CD image (.bin + .cue)…</button>
+    </div>
+    <p class="muted" style="font-size:12.5px"><b>Folder</b>: the CD's contents or an installed copy — the folder holding
+      <code>NITRO.EXE</code>, <code>TRACKS</code>, <code>SPRITES</code>… (a parent folder works too).
+      <b>CD image</b>: a raw 2352-byte <code>.bin</code>; select its <code>.cue</code> with it to get the music.
+      You can also drop a folder or an image anywhere on this page.</p>
+    <div id="pickNow" class="muted" style="font-size:12.5px"></div>
+    <div id="pickErr"></div>
+    <button id="pickClose">Cancel</button>
+    <input type="file" id="pickDir" webkitdirectory hidden>
+    <input type="file" id="pickImg" multiple accept=".bin,.img,.cue" hidden>
+  </div>
+</div>
+
 <script type="module">
 const WASM_B64 = "__WASM_B64__";
-const BIN = './game/CD/NITRO.bin';
-const CUE = './game/CD/NITRO.cue';
+// Where the game data is looked for next to this page. ?cd=<url of the .bin> / ?folder=<url of the folder>
+// point somewhere else; ?src=cd|folder|pick forces one kind (pick = always ask).
+const Q = new URLSearchParams(location.search);
+const BIN = Q.get('cd') || './game/CD/NITRO.bin';
+const DIR = (Q.get('folder') || './game/NITRO').replace(/\/+$/,'') + '/';
+const cueUrlFor = u => u.replace(/\.[^./]+$/, '') + '.cue';
 
 const TRACK_NAMES = ["","Spooky","Alcatraz","U Benz","Double Barrel","Arizona","Ultra 2000","Ring Piece","Jagged Edge",
  "Chernobyl","Palm Beach","Kabutz","Collossus","Snowdrift","F1 Circuit","Crossroads","Psychodelia","Down Town",
@@ -239,34 +274,161 @@ async function initWasm(){
   if (location.hostname==='localhost' || location.hostname==='127.0.0.1') window.__ex = ex; // dev handle
 }
 
-// ---------- CD byte source (HTTP Range) ----------
-let binSize = 0;
-async function cdInit(){
-  const h = await fetch(BIN, { method:'HEAD' });
-  if (h.ok) binSize = Number(h.headers.get('content-length'))||0;
-  if (!binSize){ const r=await fetch(BIN,{headers:{Range:'bytes=0-0'}}); const cr=r.headers.get('content-range'); binSize=cr?Number(cr.split('/')[1]):0; await r.arrayBuffer(); }
-  if (!binSize) throw new Error('Cannot read '+BIN+' (need a server with Range support).');
+// ---------- game data sources ----------
+// The engine reads either a raw CD image (2352-byte sectors, by byte range: Rust walks the ISO file system
+// itself) or a folder holding the CD's files (whole files, by path). Either one can sit next to this page
+// (fetched over HTTP) or be picked / dropped by the user (read locally, nothing is uploaded).
+//   src        { kind:'cd', label, size, read(off,len) }  |  { kind:'folder', label, file(path) -> bytes|null }
+//   cdAudio    { size, read(off,len) } | null     raw image the CD-DA music is streamed from
+//   musicFiles { count, url(trackNo) } | null     ripped music tracks, used when there is no image
+let src=null, cdAudio=null, musicFiles=null, musicNote='';
+const SYNC = [0,255,255,255,255,255,255,255,255,255,255,0];
+const isRawImage = b => b.length>=12 && SYNC.every((v,i)=>b[i]===v);
+const isHtml = r => /text\/html/i.test(r.headers.get('content-type')||''); // a dev server's "not found" fallback page
+const drop = r => { try{ r.body && r.body.cancel(); }catch(e){} };
+
+// raw image over HTTP Range requests; null when there is nothing at that URL
+async function httpImage(url){
+  let r;
+  try { r = await fetch(url, { headers:{ Range:'bytes=0-11' } }); } catch(e){ return null; } // file:// or offline
+  if (r.status===200 && !isHtml(r)){ drop(r); throw new Error(url+': the server ignores HTTP Range requests, which reading a CD image needs.'); }
+  if (r.status!==206 || isHtml(r)){ drop(r); return null; }
+  const size = Number((r.headers.get('content-range')||'').split('/')[1])||0;
+  const head = new Uint8Array(await r.arrayBuffer());
+  if (!size) return null;
+  if (!isRawImage(head)) throw new Error(url+' is not a raw CD image (2352-byte sectors).');
+  return { size, async read(off, len){
+    const q = await fetch(url, { headers:{ Range:`bytes=${off}-${off+len-1}` } });
+    if (q.status===200){ drop(q); throw new Error('server ignored Range header (HTTP 200)'); }
+    if (q.status!==206) throw new Error('HTTP '+q.status+' for range '+off+'+'+len);
+    return new Uint8Array(await q.arrayBuffer());
+  } };
 }
-async function fetchRange(off, len){
-  const r = await fetch(BIN, { headers:{ Range:`bytes=${off}-${off+len-1}` } });
-  if (r.status===200) throw new Error('server ignored Range header (HTTP 200)');
-  if (r.status!==206) throw new Error('HTTP '+r.status+' for range '+off+'+'+len);
-  return new Uint8Array(await r.arrayBuffer());
+// raw image in a local file the user picked
+async function fileImage(file){
+  const img = { size:file.size, read: async (off,len)=>new Uint8Array(await file.slice(off,off+len).arrayBuffer()) };
+  if (!isRawImage(await img.read(0,12))) throw new Error(file.name+' is not a raw CD image (2352-byte sectors). A 2048-byte .iso is not supported: mount or extract it and choose the folder instead.');
+  return img;
+}
+
+// folder over HTTP: every file is fetched whole. Names are tried as on the CD (upper case) or all lower case.
+async function httpFolder(base){
+  const there = async name => { try{ const r=await fetch(base+name,{headers:{Range:'bytes=0-0'}}); const ok=r.ok&&!isHtml(r); drop(r); return ok; }catch(e){ return false; } };
+  let lower=false;
+  if (!(await there('NITRO.EXE'))){ if (await there('nitro.exe')) lower=true; else return null; }
+  const name = p => lower ? p.toLowerCase() : p;
+  return { kind:'folder', label:base, base, name, there, async file(path){
+    const r = await fetch(base+name(path));
+    if (r.status===404 || isHtml(r)){ drop(r); return null; }
+    if (!r.ok) throw new Error('HTTP '+r.status+' for '+path);
+    return new Uint8Array(await r.arrayBuffer());
+  } };
+}
+// ripped music next to an HTTP folder: MUSIC/TRACK02.OGG ... (numbered like the CD, where track 1 is the data)
+async function httpMusic(folder){
+  for (const ext of ['OGG','MP3','FLAC','WAV']){
+    if (await folder.there(folder.name('MUSIC/TRACK02.'+ext)))
+      return { count:'', url:n=>folder.base+folder.name('MUSIC/TRACK'+String(n).padStart(2,'0')+'.'+ext) };
+  }
+  return null;
+}
+
+// files the user picked or dropped: [{ path:'NITRO/TRACKS/TRACK01.LB_', file }] -> the same things as above
+const AUDIO_EXT = /\.(ogg|oga|opus|mp3|flac|wav|m4a)$/i;
+async function sourceFromFiles(list){
+  const map = new Map(), spelled = new Map();
+  for (const f of list){ const p=f.path.replace(/\\/g,'/').replace(/^\/+/,''); map.set(p.toUpperCase(), f.file); spelled.set(p.toUpperCase(), p); }
+  const keys=[...map.keys()];
+  // the game folder is wherever NITRO.EXE sits next to TRACKS/ (the shallowest one wins)
+  let root=null;
+  for (const k of keys){
+    if (k!=='NITRO.EXE' && !k.endsWith('/NITRO.EXE')) continue;
+    const r=k.slice(0,-9);
+    if (keys.some(x=>x.startsWith(r+'TRACKS/')) && (root===null || r.length<root.length)) root=r;
+  }
+  const bin = list.filter(f=>/\.(bin|img)$/i.test(f.path) && f.file.size>=2352*20).sort((x,y)=>y.file.size-x.file.size)[0];
+  const cueFile = list.find(f=>/\.cue$/i.test(f.path));
+  if (root===null && !bin)
+    throw new Error('That selection has neither the game folder (NITRO.EXE next to TRACKS, SPRITES…) nor a CD image (.bin).');
+  let image=null, imageErr=null;
+  if (bin){ try{ image = await fileImage(bin.file); }catch(e){ imageErr=e; } }
+  if (root===null && !image) throw imageErr;
+  const cue = image && cueFile ? await cueFile.file.text() : '';
+  if (root===null) return { src:{ kind:'cd', label:bin.file.name, ...image }, audio:image, cue };
+  const found = { src:{ kind:'folder', label:(root ? spelled.get(root+'NITRO.EXE').slice(0, root.length-1) : 'folder'),
+    file: async path => { const f=map.get(root+path); return f ? new Uint8Array(await f.arrayBuffer()) : null; } } };
+  if (image && cue){ found.audio=image; found.cue=cue; } // game on disk, music from the CD: as the original ran
+  else {
+    const tracks = new Map(), urls = new Map();
+    for (const f of list){
+      const base=f.path.split('/').pop(), m = AUDIO_EXT.test(base) && base.match(/(\d{1,2})\D*\.[a-z0-9]+$/i);
+      if (m && +m[1]>=2) tracks.set(+m[1], f.file);
+    }
+    if (tracks.size) found.musicFiles = { count:tracks.size, url:n=>{ if(!tracks.has(n)) return null;
+      if(!urls.has(n)) urls.set(n, URL.createObjectURL(tracks.get(n))); return urls.get(n); } };
+  }
+  return found;
+}
+
+// what sits next to the page: the CD image first, then the folder. null fields = nothing usable found.
+async function detectSource(){
+  const want = Q.get('src') || (Q.has('folder') ? 'folder' : Q.has('cd') ? 'cd' : 'auto');
+  const cueText = async () => { try{ const r=await fetch(cueUrlFor(BIN)); if(r.ok && !isHtml(r)) return await r.text(); drop(r); }catch(e){} return ''; };
+  let why='';
+  if (want==='auto' || want==='cd'){
+    try{
+      const img = await httpImage(BIN);
+      if (img) return { src:{ kind:'cd', label:BIN, ...img }, audio:img, cue:await cueText() };
+    }catch(e){ why=e.message; }
+  }
+  if (want==='auto' || want==='folder'){
+    const folder = await httpFolder(DIR);
+    if (folder){
+      const found = { src:folder };
+      let img=null; try{ img = await httpImage(BIN); }catch(e){ if (/Range/.test(e.message)) found.note='the CD image is there, but this server ignores Range requests'; }
+      const cue = img ? await cueText() : '';
+      if (img && cue){ found.audio=img; found.cue=cue; }
+      else found.musicFiles = await httpMusic(folder);
+      return found;
+    }
+  }
+  return { src:null, why };
+}
+function describeSource(){
+  const n = cueTracks.filter(t=>t.type==='AUDIO').length;
+  if (src.kind==='cd') return `CD image found (${(src.size/1048576)|0} MB) · ${n ? n+' audio tracks' : 'no .cue sheet, so no music'}`;
+  const mus = cdAudio && n ? `music from the CD image (${n} tracks)`
+    : musicFiles ? `music from ${musicFiles.count} track files`.replace('  ',' ') : `no music (${musicNote || 'no CD audio found'})`;
+  return `Game folder found (${src.label}) · ${mus}`;
 }
 
 // drive a load_* function (0 ready, 1 need bytes, 2 fatal)
 async function driveLoad(fn, onProgress){
-  let fetched=0;
+  const inst=ex, from=src; let fetched=0;
+  const stale = () => { if (ex!==inst) throw new Error('the game data source changed'); };
   for (let i=0;i<8000;i++){
     const r = fn();
     if (r===0) return true;
     if (r===2) throw new Error('decoder reported a fatal error');
-    const off = ex.cd_pending_off()>>>0, len = ex.cd_pending_len()>>>0;
-    const bytes = await fetchRange(off, len);
-    const ptr = ex.alloc(len);
-    mem8().set(bytes, ptr);
-    ex.cd_provide(off, ptr, len);
-    fetched += len; if (onProgress) onProgress(fetched);
+    if (from.kind==='folder'){
+      // folder: the engine names the file it is missing; hand it over whole (or say it does not exist)
+      const pp=ex.cd_pending_path_ptr()>>>0, pl=ex.cd_pending_path_len()>>>0;
+      const pbytes = mem8().slice(pp, pp+pl);
+      const bytes = await from.file(new TextDecoder().decode(pbytes)); stale();
+      const pb = ex.cd_path_buf(pl); mem8().set(pbytes, pb);
+      const n = bytes ? bytes.length : 0, ptr = ex.alloc(n);
+      if (n) mem8().set(bytes, ptr);
+      ex.cd_provide_file(ptr, n, bytes?1:0);
+      fetched += n;
+    } else {
+      const off = ex.cd_pending_off()>>>0, len = ex.cd_pending_len()>>>0;
+      const bytes = await from.read(off, len); stale();
+      const ptr = ex.alloc(len);
+      mem8().set(bytes, ptr);
+      ex.cd_provide(off, ptr, len);
+      fetched += len;
+    }
+    if (onProgress) onProgress(fetched);
   }
   throw new Error('load did not converge');
 }
@@ -274,19 +436,16 @@ async function driveLoad(fn, onProgress){
 // ---------- CUE parse (for CD audio) ----------
 let cueTracks = [];
 function msf(s){ const [m,se,f]=s.split(':').map(Number); return (m*60+se)*75+f; }
-async function parseCue(){
-  try{
-    const txt = await (await fetch(CUE)).text();
-    const tr=[]; let cur=null;
-    for (const raw of txt.split(/\r?\n/)){
-      const line=raw.trim();
-      let m;
-      if ((m=line.match(/^TRACK\s+(\d+)\s+(\S+)/i))){ cur={num:+m[1],type:m[2].toUpperCase(),start:0}; tr.push(cur); }
-      else if ((m=line.match(/^INDEX\s+01\s+(\d+:\d+:\d+)/i)) && cur){ cur.start=msf(m[1]); }
-    }
-    for (let i=0;i<tr.length;i++){ tr[i].end = (i+1<tr.length)? tr[i+1].start : Math.floor(binSize/2352); }
-    cueTracks = tr;
-  }catch(e){ cueTracks=[]; }
+function parseCueText(txt, imageSize){
+  const tr=[]; let cur=null;
+  for (const raw of String(txt).split(/\r?\n/)){
+    const line=raw.trim();
+    let m;
+    if ((m=line.match(/^TRACK\s+(\d+)\s+(\S+)/i))){ cur={num:+m[1],type:m[2].toUpperCase(),start:0}; tr.push(cur); }
+    else if ((m=line.match(/^INDEX\s+01\s+(\d+:\d+:\d+)/i)) && cur){ cur.start=msf(m[1]); }
+  }
+  for (let i=0;i<tr.length;i++){ tr[i].end = (i+1<tr.length)? tr[i+1].start : Math.floor(imageSize/2352); }
+  return tr;
 }
 
 // ---------- CD audio streaming player ----------
@@ -298,18 +457,27 @@ function audioCtx(){
 }
 
 class Music {
-  constructor(){ this.ctx=null; this.muted=false; this.sources=[]; this.active=null; this.stopFlag=0; }
+  constructor(){ this.ctx=null; this.muted=false; this.sources=[]; this.active=null; this.stopFlag=0; this.el=null; }
   ensureCtx(){ this.ctx=audioCtx(); }
   stop(){
     this.stopFlag++;
     for(const s of this.sources){ try{s.stop();}catch{} }
     this.sources=[]; this.active=null;
+    if (this.el){ this.el.pause(); this.el=null; }
   }
-  setMuted(m){ this.muted=m; if(this.ctx){ this.gain && (this.gain.gain.value = m?0:0.7); } }
+  setMuted(m){ this.muted=m; if(this.ctx){ this.gain && (this.gain.gain.value = m?0:0.7); } if(this.el) this.el.muted=m; }
   async play(cueTrackNo){
-    if (!cueTracks.length) return;
-    const tr = cueTracks.find(t=>t.num===cueTrackNo && t.type==='AUDIO');
-    if (!tr) return;
+    const img = cdAudio;
+    const tr = img && cueTracks.find(t=>t.num===cueTrackNo && t.type==='AUDIO');
+    if (!tr){
+      // no CD audio: a ripped track file for this track number, looped like the CD track
+      const url = musicFiles && musicFiles.url(cueTrackNo);
+      if (!url) return;
+      this.stop();
+      const a = new Audio(url); a.loop=true; a.volume=0.7; a.muted=this.muted; this.el=a;
+      a.play().catch(()=>{});
+      return;
+    }
     this.ensureCtx();
     if(!this.gain){ this.gain=this.ctx.createGain(); this.gain.gain.value=this.muted?0:0.7; this.gain.connect(this.ctx.destination); }
     const myFlag = ++this.stopFlag;
@@ -324,7 +492,7 @@ class Music {
         if (pos >= byteEnd) pos = byteStart; // loop
         const len = Math.min(CHUNK, byteEnd - pos);
         let bytes;
-        try { bytes = await fetchRange(pos, len); } catch { return; }
+        try { bytes = await img.read(pos, len); } catch { return; }
         if (this.stopFlag!==myFlag) return;
         pos += len;
         const n = (bytes.length>>2);
@@ -446,6 +614,7 @@ function rebuildKeyLookup(){ KEYS1={}; KEYS2={}; const A=keymap.p1,B=keymap.p2;
   KEYS2[B.up]=1;KEYS2[B.down]=2;KEYS2[B.left]=4;KEYS2[B.right]=8; }
 rebuildKeyLookup();
 addEventListener('keydown',e=>{
+  if (pickOpen){ if (e.code==='Escape' && src) closePicker(); return; }
   if (screenMode==='intro'){ dismissIntro(); e.preventDefault(); return; }
   if (screenMode==='main'){ mainKey(e); e.preventDefault(); return; }
   if (screenMode==='setup'){ setupKey(e); e.preventDefault(); return; }
@@ -1137,23 +1306,84 @@ function launchRace(){
 }
 el('go').onclick=launchRace;
 
+// ---------- choosing the game data ----------
+let pickOpen=false;
+function openPicker(msg){
+  pickOpen=true; el('pick').style.display='flex';
+  el('pickErr').textContent = msg||'';
+  el('pickNow').textContent = src ? 'Now using: '+describeSource() : '';
+  el('pickClose').style.display = src ? '' : 'none';
+}
+function closePicker(){ pickOpen=false; el('pick').style.display='none'; }
+async function usePicked(list){
+  if (!list.length) return;
+  openPicker('Reading…');
+  try { const found = await sourceFromFiles(list); closePicker(); await start(found); }
+  catch(e){ openPicker(e.message); }
+}
+const inputFiles = e => { const l=[...e.target.files].map(f=>({ path:f.webkitRelativePath||f.name, file:f })); e.target.value=''; usePicked(l); };
+el('pickDirBtn').onclick=()=>el('pickDir').click();
+el('pickImgBtn').onclick=()=>el('pickImg').click();
+el('pickDir').onchange=inputFiles;
+el('pickImg').onchange=inputFiles;
+el('pickClose').onclick=closePicker;
+el('srcBtn').onclick=()=>openPicker();
+// a folder or an image dropped anywhere on the page
+async function droppedFiles(dt){
+  const entries = [...(dt.items||[])].map(i=>i.webkitGetAsEntry && i.webkitGetAsEntry()).filter(Boolean); // before any await
+  if (!entries.length) return [...(dt.files||[])].map(f=>({ path:f.name, file:f }));
+  const out=[];
+  const walk = async (en, prefix) => {
+    if (en.isFile) out.push({ path:prefix+en.name, file:await new Promise((res,rej)=>en.file(res,rej)) });
+    else if (en.isDirectory){
+      const rd=en.createReader();
+      for(;;){ const batch = await new Promise((res,rej)=>rd.readEntries(res,rej)); if(!batch.length) break;
+        for (const c of batch) await walk(c, prefix+en.name+'/'); }
+    }
+  };
+  for (const en of entries) await walk(en,'');
+  return out;
+}
+const hasFiles = e => [...(e.dataTransfer?.types||[])].includes('Files');
+addEventListener('dragover', e=>{ if(hasFiles(e)){ e.preventDefault(); document.body.classList.add('dropping'); } });
+addEventListener('dragleave', e=>{ if(!e.relatedTarget) document.body.classList.remove('dropping'); });
+addEventListener('drop', async e=>{ if(!hasFiles(e)) return; e.preventDefault(); document.body.classList.remove('dropping');
+  try { usePicked(await droppedFiles(e.dataTransfer)); } catch(err){ openPicker(err.message); } });
+
 // ---------- boot ----------
+// (Re)start everything on a data source. A fresh engine instance each time: nothing decoded from a
+// previous source survives, and loads still running against the old one stop (see driveLoad).
+async function start(found){
+  running=false; finishedShown=false; champ=null; screenMode=null;
+  music.stop(); sfx.stopLoops(); animPlayer.stop(); el('msg').innerHTML='';
+  await initWasm();
+  src=found.src; cdAudio=found.audio||null; musicFiles=found.musicFiles||null; musicNote=found.note||'';
+  cueTracks = cdAudio && found.cue ? parseCueText(found.cue, cdAudio.size) : [];
+  ex.cd_set_folder(src.kind==='folder'?1:0);
+  errEl.textContent='';
+  await loadShop();
+  statusEl.textContent = describeSource();
+  renderTracks(); loadPreview(selTrack);
+  el('go').disabled=false;
+  // show exactly one front-end: the in-engine menus (HTML panel hidden) or the classic panel
+  if (menuMode==='classic'){ closeMenus(); el('wrap').style.display=''; }
+  else { el('wrap').style.display='none'; playIntro().catch(()=>{}); }
+}
+if(location.hostname==='localhost'||location.hostname==='127.0.0.1') { window.__sourceFromFiles=sourceFromFiles; window.__music=music; }
+if(location.hostname==='localhost'||location.hostname==='127.0.0.1') window.__source=()=>src&&({ kind:src.kind, label:src.label, cdAudio:!!cdAudio, audioTracks:cueTracks.filter(t=>t.type==='AUDIO').length, musicFiles:musicFiles?musicFiles.count:null, status:statusEl.textContent });
 (async function(){
   try{
-    await initWasm();
-    await cdInit();
-    await parseCue();
-    await loadShop();
-    statusEl.textContent = `CD image found (${(binSize/1048576)|0} MB) · ${cueTracks.filter(t=>t.type==='AUDIO').length} audio tracks`;
-    renderTracks(); loadPreview(selTrack);
-    el('go').disabled=false;
-    // show exactly one front-end: the in-engine menus (HTML panel hidden) or the classic panel
-    if (menuMode==='classic'){ el('wrap').style.display=''; }
-    else { el('wrap').style.display='none'; playIntro().catch(()=>{}); }
+    el('go').disabled=true;
+    const found = await detectSource();
+    if (found.src) await start(found);
+    else {
+      el('wrap').style.display=''; statusEl.textContent='No game data yet';
+      openPicker(found.why || '');
+    }
   }catch(e){
     el('wrap').style.display=''; // always reveal the HTML panel so the error is visible
     statusEl.textContent='Not ready';
-    errEl.textContent = e.message + "\n\nPut your CD image at game/CD/NITRO.bin and serve this page with a server that supports HTTP Range requests (the project's `npm run dev` does).";
+    errEl.textContent = e.message + "\n\nUse “Game data…” to choose your game folder or CD image, or put them next to this page as game/NITRO/ or game/CD/NITRO.bin (+ .cue).";
     el('go').disabled=true;
   }
 })();

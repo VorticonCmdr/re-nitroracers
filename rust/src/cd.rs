@@ -4,6 +4,12 @@
 //! All reads are synchronous. On a cache miss a function returns Err(Miss) after recording the
 //! pending byte range; JS fetches it, calls cd_provide, and the whole operation is retried from
 //! the top (cache hits make the retry cheap). See docs/findings/cd-*.md and src/cd/*.js.
+//!
+//! Folder mode: the host has the CD's files as a plain directory tree instead of an image. Then
+//! nothing is read by sector: a miss records the wanted *path* (upper case, '/' separated), JS
+//! supplies that whole file (or "not found") with cd_provide_file, and the operation is retried.
+
+use std::collections::BTreeMap;
 
 use crate::SecMap;
 
@@ -17,10 +23,33 @@ pub type R<T> = Result<T, Miss>;
 pub struct Cd {
     cache: SecMap,
     pub pending: Option<(u32, u32)>,
+    /// Folder mode: files come whole, by path, instead of from raw sectors.
+    pub folder: bool,
+    /// Folder mode cache: normalised path -> contents (None = the host says it does not exist).
+    files: BTreeMap<String, Option<Vec<u8>>>,
+    /// Folder mode: the path wanted by the last miss.
+    pub pending_path: Option<String>,
+}
+
+/// Canonical folder-mode key: upper case, '/' separators, no empty parts.
+fn norm_path(path: &str) -> String {
+    let mut out = String::new();
+    for part in path.split(['/', '\\']).filter(|p| !p.is_empty()) {
+        if !out.is_empty() { out.push('/'); }
+        out.push_str(&part.to_ascii_uppercase());
+    }
+    out
 }
 
 impl Cd {
-    pub fn new() -> Self { Cd { cache: SecMap::new(), pending: None } }
+    pub fn new() -> Self {
+        Cd { cache: SecMap::new(), pending: None, folder: false, files: BTreeMap::new(), pending_path: None }
+    }
+
+    /// Folder mode: the host answers a path miss. `data` None = no such file.
+    pub fn provide_file(&mut self, path: &str, data: Option<&[u8]>) {
+        self.files.insert(norm_path(path), data.map(|d| d.to_vec()));
+    }
 
     pub fn provide(&mut self, off: u32, bytes: &[u8]) {
         let mut lba = off / RAW;
@@ -112,6 +141,13 @@ impl Cd {
 
     /// Read a whole file by path. Returns None if not found.
     pub fn read_file(&mut self, path: &str) -> R<Option<Vec<u8>>> {
+        if self.folder {
+            let key = norm_path(path);
+            return match self.files.get(&key) {
+                Some(f) => Ok(f.clone()),
+                None => { self.pending_path = Some(key); Err(Miss) }
+            };
+        }
         let e = match self.stat(path)? {
             Some(e) => e,
             None => return Ok(None),

@@ -141,7 +141,16 @@ export function renderBrowse(page, app, route) {
   page.append(host);
 
   if (mode === 'files') {
-    if (!items.length) { host.append(emptyState({ icon: cat.icon, title: 'Nothing in this category', body: 'No files on this disc were assigned here.' })); return dispose; }
+    if (!items.length) {
+      // A game folder has neither the CD-only extras nor (for Music) the CD audio; say where they are.
+      const folderGap = app.disc.kind === 'folder' && cat.id === 'extras';
+      host.append(emptyState({
+        icon: cat.icon, title: folderGap ? 'Only on the CD' : 'Nothing in this category',
+        body: folderGap ? 'The manual, GameGuru and the bundled installers are on the CD but not in a game folder. Open the CD image to see them.' : 'No files here were assigned to this category.',
+        actions: folderGap ? h('a.btn.btn-subtle.btn-md', { href: `?src=pick${location.hash}` }, 'Change game data…') : null,
+      }));
+      return dispose;
+    }
     const b = assetBrowser(host, app, {
       items, contextParam: cat.id, persistKey: cat.id, q: route.params.q || '', sort: app.settings.get(`browse.sort.${cat.id}`, cat.id === 'music' ? 'lba' : 'name'),
       onFilter: (q) => app.router.setParams({ q }), onSort: () => b.setItems(categoryList(app, cat.id)), focusId: route.params.focus, ariaLabel: cat.title,
