@@ -1,0 +1,9 @@
+node_modules/
+dist/
+extracted/
+.DS_Store
+# original game data (user's own copy) - never commit
+game/
+
+# Rust/wasm build output for game.html
+rust/target/

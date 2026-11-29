@@ -1,0 +1,1162 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Nitro Racers — Rust/wasm port</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23111316'/%3E%3Cpath d='M7 23 13 9h4l-2 5h7l-9 13 2-8H8z' fill='%23ff6b2c'/%3E%3C/svg%3E" />
+<style>
+  :root { --bg:#0b0c0e; --panel:#15181c; --panel2:#1e2228; --ink:#e8eaed; --dim:#9aa3ad; --accent:#ff6b2c; --accent2:#49b0ff; --line:#2a2f37; }
+  * { box-sizing:border-box; }
+  html,body { margin:0; height:100%; background:var(--bg); color:var(--ink);
+    font:14px/1.5 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
+  a { color:var(--accent2); }
+  #wrap { max-width:1100px; margin:0 auto; padding:18px 16px 40px; }
+  h1 { font-size:22px; margin:0; letter-spacing:.3px; display:flex; align-items:center; gap:10px; }
+  h1 .flash { color:var(--accent); }
+  .sub { color:var(--dim); font-size:12.5px; margin:4px 0 18px; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:16px; }
+  .row { display:flex; gap:16px; flex-wrap:wrap; }
+  .col { flex:1 1 320px; min-width:300px; }
+  button, select { font:inherit; color:var(--ink); background:var(--panel2); border:1px solid var(--line);
+    border-radius:8px; padding:8px 12px; cursor:pointer; }
+  button:hover { border-color:var(--accent); }
+  button.primary { background:var(--accent); color:#1a0e06; border-color:var(--accent); font-weight:600; }
+  button.primary:hover { filter:brightness(1.08); }
+  button:disabled { opacity:.5; cursor:default; }
+  label.field { display:block; margin:10px 0 4px; color:var(--dim); font-size:12px; text-transform:uppercase; letter-spacing:.4px; }
+  .tracks { display:grid; grid-template-columns:repeat(auto-fill,minmax(130px,1fr)); gap:6px; max-height:300px; overflow:auto; padding-right:4px; }
+  .tk { text-align:left; padding:7px 9px; font-size:12.5px; line-height:1.25; display:flex; flex-direction:column; gap:1px; }
+  .tk b { font-weight:600; }
+  .tk small { color:var(--dim); font-size:10.5px; }
+  .tk.sel { outline:2px solid var(--accent); background:var(--panel2); }
+  .seg { display:flex; gap:6px; flex-wrap:wrap; }
+  .seg button.on { background:var(--accent2); color:#04121d; border-color:var(--accent2); }
+  #previewWrap { aspect-ratio:4/3; background:#000; border:1px solid var(--line); border-radius:10px; overflow:hidden; display:flex; align-items:center; justify-content:center; }
+  #preview { width:100%; height:100%; image-rendering:pixelated; object-fit:contain; }
+  #stage { position:fixed; inset:0; background:#000; display:none; align-items:center; justify-content:center; z-index:10; }
+  #game { image-rendering:pixelated; width:min(100vw,133.33vh); height:min(75vw,100vh); background:#000; }
+  #overlay { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; pointer-events:none; }
+  #overlay.screen { align-items:flex-end; }
+  #overlay.screen .hudbar { display:none; } /* menu / result screens are the game's own art: no HUD chips */
+  .panelBar { pointer-events:auto; margin-bottom:4vh; display:flex; gap:10px; align-items:center; flex-wrap:wrap; justify-content:center;
+    background:rgba(8,10,13,.82); border:1px solid var(--line); border-radius:999px; padding:8px 16px; backdrop-filter:blur(3px); }
+  .panelBar .barInfo { color:var(--dim); font-size:12.5px; margin-right:4px; }
+  .panelBar .barInfo b { color:var(--accent); }
+  .introHint { pointer-events:auto; margin-bottom:6vh; padding:8px 18px; border-radius:999px; background:rgba(8,10,13,.7);
+    border:1px solid var(--line); font-size:13px; letter-spacing:.3px; animation:pulse 1.4s ease-in-out infinite; }
+  @keyframes pulse { 0%,100%{opacity:.55} 50%{opacity:1} }
+  .panelMsg { pointer-events:auto; background:rgba(12,14,17,.92); border:1px solid var(--line); border-radius:14px; padding:22px 26px; min-width:320px; text-align:center; max-height:94vh; overflow:auto; }
+  .panelMsg h2 { margin:0 0 6px; }
+  .panelMsg.shop { width:min(560px,94vw); text-align:left; }
+  .shopPreview { text-align:center; margin:4px 0 12px; }
+  #shopAnim { width:268px; height:185px; image-rendering:pixelated; border:1px solid var(--line); border-radius:8px; background:#000; }
+  .shopRow.sel { border-color:var(--accent2); box-shadow:0 0 0 1px var(--accent2) inset; }
+  .shopRow { border:1px solid var(--line); border-radius:9px; padding:9px 11px; margin:7px 0; background:var(--panel2); }
+  .shopHead { display:flex; align-items:center; gap:8px; }
+  .shopHead .lvl { margin-left:auto; color:var(--accent); letter-spacing:2px; font-size:12px; }
+  .shopDesc { color:var(--dim); font-size:11.5px; margin:5px 0 7px; line-height:1.35; }
+  .shopBuy { text-align:right; }
+  button.buy { background:var(--accent); color:#1a0e06; border-color:var(--accent); font-weight:600; font-size:12.5px; padding:5px 10px; }
+  button.buy:disabled { background:var(--panel2); color:var(--dim); border-color:var(--line); }
+  table.stand { width:100%; border-collapse:collapse; font-size:13px; }
+  table.stand td, table.stand th { padding:4px 8px; border-bottom:1px solid var(--line); text-align:left; }
+  table.stand tr.you td { color:var(--accent); font-weight:600; }
+  .hudbar { position:absolute; top:10px; right:14px; display:flex; gap:10px; align-items:center; pointer-events:auto; }
+  .chip { background:rgba(12,14,17,.72); border:1px solid var(--line); border-radius:999px; padding:5px 10px; font-size:12px; }
+  #hud { position:absolute; top:12px; left:16px; display:flex; gap:8px; }
+  #hud2 { position:absolute; top:51%; left:16px; display:flex; gap:8px; }
+  .hudCell { background:rgba(12,14,17,.72); border:1px solid var(--line); border-radius:9px; padding:6px 11px; min-width:62px;
+    display:flex; flex-direction:column; align-items:flex-start; font-variant-numeric:tabular-nums; }
+  .hudCell span:last-child { font-size:20px; font-weight:700; letter-spacing:.5px; }
+  .hudLabel { font-size:10px; letter-spacing:1.5px; color:var(--dim); }
+  #hNitroCell { transition:box-shadow .1s; }
+  #hNitroCell.on { box-shadow:0 0 14px 2px var(--accent); }
+  .nbar { display:block; width:58px; height:12px; margin-top:4px; border:1px solid var(--line); border-radius:4px; overflow:hidden; background:#0c0e11; }
+  .nbar > i { display:block; height:100%; width:0; background:linear-gradient(90deg,#ff6b2c,#ffd04a); transition:width .08s; }
+  .nbar > i.dmg { background:linear-gradient(90deg,#3fcf6b,#ffd04a 55%,#ff4a4a); }
+  #countdown { position:absolute; inset:0; display:flex; align-items:center; justify-content:center;
+    font-size:110px; font-weight:800; color:var(--accent); text-shadow:0 4px 18px rgba(0,0,0,.8); pointer-events:none; }
+  .kbd { display:inline-block; min-width:18px; text-align:center; padding:1px 5px; border:1px solid var(--line); border-bottom-width:2px; border-radius:5px; background:var(--panel2); font-size:11px; }
+  .muted { color:var(--dim); }
+  #err { color:#ff8a7a; white-space:pre-wrap; font-family:ui-monospace,monospace; font-size:12px; }
+  .loadbar { height:6px; background:var(--panel2); border-radius:4px; overflow:hidden; margin-top:8px; }
+  .loadbar > div { height:100%; width:0; background:var(--accent); transition:width .15s; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <h1><span class="flash">⚡</span> Nitro Racers <span class="muted" style="font-size:13px;font-weight:400">· Rust/wasm port</span></h1>
+  <div class="sub">A reimplementation of the 1997 DOS racer (Torc Interactive). Everything — the ISO file system, LZSS, IFF
+    pictures, sprites, fonts, track logic grids, racing lines and CD audio — is decoded live in Rust/wasm from your own
+    <code>game/CD/NITRO.bin</code>. Nothing is pre-extracted.</div>
+
+  <div id="menu" class="row">
+    <div class="col card">
+      <label class="field">Mode</label>
+      <div class="seg" id="modeSeg">
+        <button data-mode="single" class="on">Single race</button>
+        <button data-mode="arcade">Arcade cup</button>
+        <button data-mode="mgmt">Management cup</button>
+      </div>
+
+      <label class="field" id="trackLabel">Track</label>
+      <div class="tracks" id="tracks"></div>
+
+      <div class="row" style="margin-top:12px;gap:12px">
+        <div style="flex:1">
+          <label class="field">Laps</label>
+          <select id="laps">
+            <option value="0">Full (original)</option>
+            <option value="2">2 (quick)</option>
+            <option value="3" selected>3</option>
+            <option value="5">5</option>
+          </select>
+        </div>
+        <div style="flex:1">
+          <label class="field">Your grid start</label>
+          <select id="grid">
+            <option value="7" selected>Back of grid</option>
+            <option value="3">Midfield</option>
+            <option value="0">Pole</option>
+          </select>
+        </div>
+        <div style="flex:1">
+          <label class="field">Difficulty</label>
+          <select id="diff">
+            <option value="0">Easy</option>
+            <option value="1" selected>Normal</option>
+            <option value="2">Hard</option>
+          </select>
+        </div>
+        <div style="flex:1">
+          <label class="field">Camera</label>
+          <select id="view">
+            <option value="1" selected>Scrolling (zoom)</option>
+            <option value="0">Whole track</option>
+            <option value="2">Split screen (2 players)</option>
+          </select>
+        </div>
+        <div style="flex:1">
+          <label class="field">Audio (music + SFX)</label>
+          <select id="music">
+            <option value="1" selected>On</option>
+            <option value="0">Off</option>
+          </select>
+        </div>
+      </div>
+
+      <div style="margin-top:16px;display:flex;gap:10px;align-items:center">
+        <button class="primary" id="go">▶ Race</button>
+        <button id="optionsBtn">⚙ Options</button>
+        <button id="origMenuBtn" title="Switch to the game's own in-engine menus">◆ Original menu</button>
+        <span class="muted" id="status">Checking for CD image…</span>
+      </div>
+      <div class="loadbar"><div id="loadfill"></div></div>
+      <div id="err" style="margin-top:10px"></div>
+    </div>
+
+    <div class="col card" style="flex:0 1 360px">
+      <label class="field">Preview</label>
+      <div id="previewWrap"><canvas id="preview" width="640" height="480"></canvas></div>
+      <div id="trackInfo" class="muted" style="margin-top:10px;font-size:12.5px">Select a track.</div>
+      <label class="field" style="margin-top:14px">Controls</label>
+      <div class="muted" style="font-size:12.5px">
+        <span class="kbd">↑</span><span class="kbd">W</span> throttle &nbsp;
+        <span class="kbd">↓</span><span class="kbd">S</span> brake/reverse<br>
+        <span class="kbd">←</span><span class="kbd">A</span> / <span class="kbd">→</span><span class="kbd">D</span> steer &nbsp;
+        <span class="kbd">V</span> camera &nbsp; <span class="kbd">M</span> mute &nbsp; <span class="kbd">Esc</span> quit
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="stage">
+  <canvas id="game" width="640" height="480"></canvas>
+  <div id="overlay">
+    <div class="hudbar">
+      <span class="chip" id="trackChip"></span>
+      <span class="chip" id="musicChip">♪</span>
+      <span class="chip" style="cursor:pointer" id="quitChip">✕ quit</span>
+    </div>
+    <div id="hud">
+      <div class="hudCell"><span class="hudLabel">LAP</span><span id="hLap">1/3</span></div>
+      <div class="hudCell"><span class="hudLabel">POS</span><span id="hPos">1/8</span></div>
+      <div class="hudCell"><span class="hudLabel">SPD</span><span id="hSpd">0</span></div>
+      <div class="hudCell" id="hNitroCell"><span class="hudLabel">NITRO</span>
+        <span class="nbar"><i id="hNitro"></i></span></div>
+      <div class="hudCell"><span class="hudLabel">DAMAGE</span>
+        <span class="nbar"><i id="hDmg" class="dmg"></i></span></div>
+    </div>
+    <div id="hud2" style="display:none">
+      <div class="hudCell"><span class="hudLabel">P2 LAP</span><span id="h2Lap">1/3</span></div>
+      <div class="hudCell"><span class="hudLabel">POS</span><span id="h2Pos">1/8</span></div>
+      <div class="hudCell"><span class="hudLabel">SPD</span><span id="h2Spd">0</span></div>
+      <div class="hudCell" id="h2NitroCell"><span class="hudLabel">NITRO</span>
+        <span class="nbar"><i id="h2Nitro"></i></span></div>
+      <div class="hudCell"><span class="hudLabel">DAMAGE</span>
+        <span class="nbar"><i id="h2Dmg" class="dmg"></i></span></div>
+    </div>
+    <div id="countdown"></div>
+    <div id="msg"></div>
+  </div>
+</div>
+
+<script type="module">
+const WASM_B64 = "__WASM_B64__";
+const BIN = './game/CD/NITRO.bin';
+const CUE = './game/CD/NITRO.cue';
+
+const TRACK_NAMES = ["","Spooky","Alcatraz","U Benz","Double Barrel","Arizona","Ultra 2000","Ring Piece","Jagged Edge",
+ "Chernobyl","Palm Beach","Kabutz","Collossus","Snowdrift","F1 Circuit","Crossroads","Psychodelia","Down Town",
+ "Ultra 5000","Old McDonald","Scrap Yard","Mud Bath","Daisy Derby","Lucky Clover","Bombay Mix","New Forest",
+ "Yellowstone","Big Top","Rodeo","Chosugoi","Ice Baby"];
+const LAPS = [0,6,4,6,8,6,6,15,6,6,8,8,6,5,8,6,6,6,6,5,6,6,6,6,7,6,6,7,6,6,4];
+const ARCADE = [3,5,17,29,8,19,18,20,12,16,7,9,13,6,15];
+const MGMT   = [10,2,1,11,26,14,22,24,21,25,27,23,28,30,4];
+const POINTS = [10,8,7,6,5,4,4,4];
+const PRIZE  = [20000,14000,10000,8000,6000,4000,3000,1000]; // prize money per place (exe.md §1)
+const PRICES = [10000,20000,40000,50000];                     // upgrade cost per level (exe.md §7)
+const ALL = Array.from({length:30},(_,i)=>i+1);
+// Shop categories in SHOP*.TXT / exe.md order. `key` maps to the set_upgrades argument.
+const CATS = [
+  { name:'Pit Crew', key:'pitcrew', effect:'quicker service' },
+  { name:'Mechanic', key:'mechanic', effect:'acceleration' },
+  { name:'Engine',   key:'engine',   effect:'top speed' },
+  { name:'Brakes',   key:'brakes',   effect:'braking' },
+  { name:'Tyres',    key:'tyres',    effect:'grip / cornering' },
+];
+const money = n => '£' + n.toLocaleString('en-GB');
+let shopDesc = []; // [catIndex][level 0..3] -> description string (live from CD)
+
+// ---------- base64 -> wasm ----------
+function b64ToBytes(b64){ const bin=atob(b64); const u=new Uint8Array(bin.length); for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i); return u; }
+
+let ex, mem8=()=>new Uint8Array(ex.memory.buffer);
+async function initWasm(){
+  const { instance } = await WebAssembly.instantiate(b64ToBytes(WASM_B64), {});
+  ex = instance.exports;
+  if (location.hostname==='localhost' || location.hostname==='127.0.0.1') window.__ex = ex; // dev handle
+}
+
+// ---------- CD byte source (HTTP Range) ----------
+let binSize = 0;
+async function cdInit(){
+  const h = await fetch(BIN, { method:'HEAD' });
+  if (h.ok) binSize = Number(h.headers.get('content-length'))||0;
+  if (!binSize){ const r=await fetch(BIN,{headers:{Range:'bytes=0-0'}}); const cr=r.headers.get('content-range'); binSize=cr?Number(cr.split('/')[1]):0; await r.arrayBuffer(); }
+  if (!binSize) throw new Error('Cannot read '+BIN+' (need a server with Range support).');
+}
+async function fetchRange(off, len){
+  const r = await fetch(BIN, { headers:{ Range:`bytes=${off}-${off+len-1}` } });
+  if (r.status===200) throw new Error('server ignored Range header (HTTP 200)');
+  if (r.status!==206) throw new Error('HTTP '+r.status+' for range '+off+'+'+len);
+  return new Uint8Array(await r.arrayBuffer());
+}
+
+// drive a load_* function (0 ready, 1 need bytes, 2 fatal)
+async function driveLoad(fn, onProgress){
+  let fetched=0;
+  for (let i=0;i<8000;i++){
+    const r = fn();
+    if (r===0) return true;
+    if (r===2) throw new Error('decoder reported a fatal error');
+    const off = ex.cd_pending_off()>>>0, len = ex.cd_pending_len()>>>0;
+    const bytes = await fetchRange(off, len);
+    const ptr = ex.alloc(len);
+    mem8().set(bytes, ptr);
+    ex.cd_provide(off, ptr, len);
+    fetched += len; if (onProgress) onProgress(fetched);
+  }
+  throw new Error('load did not converge');
+}
+
+// ---------- CUE parse (for CD audio) ----------
+let cueTracks = [];
+function msf(s){ const [m,se,f]=s.split(':').map(Number); return (m*60+se)*75+f; }
+async function parseCue(){
+  try{
+    const txt = await (await fetch(CUE)).text();
+    const tr=[]; let cur=null;
+    for (const raw of txt.split(/\r?\n/)){
+      const line=raw.trim();
+      let m;
+      if ((m=line.match(/^TRACK\s+(\d+)\s+(\S+)/i))){ cur={num:+m[1],type:m[2].toUpperCase(),start:0}; tr.push(cur); }
+      else if ((m=line.match(/^INDEX\s+01\s+(\d+:\d+:\d+)/i)) && cur){ cur.start=msf(m[1]); }
+    }
+    for (let i=0;i<tr.length;i++){ tr[i].end = (i+1<tr.length)? tr[i+1].start : Math.floor(binSize/2352); }
+    cueTracks = tr;
+  }catch(e){ cueTracks=[]; }
+}
+
+// ---------- CD audio streaming player ----------
+let sharedCtx=null;
+function audioCtx(){
+  if(!sharedCtx) sharedCtx=new (window.AudioContext||window.webkitAudioContext)({sampleRate:44100});
+  if(sharedCtx.state==='suspended') sharedCtx.resume();
+  return sharedCtx;
+}
+
+class Music {
+  constructor(){ this.ctx=null; this.muted=false; this.sources=[]; this.active=null; this.stopFlag=0; }
+  ensureCtx(){ this.ctx=audioCtx(); }
+  stop(){
+    this.stopFlag++;
+    for(const s of this.sources){ try{s.stop();}catch{} }
+    this.sources=[]; this.active=null;
+  }
+  setMuted(m){ this.muted=m; if(this.ctx){ this.gain && (this.gain.gain.value = m?0:0.7); } }
+  async play(cueTrackNo){
+    if (!cueTracks.length) return;
+    const tr = cueTracks.find(t=>t.num===cueTrackNo && t.type==='AUDIO');
+    if (!tr) return;
+    this.ensureCtx();
+    if(!this.gain){ this.gain=this.ctx.createGain(); this.gain.gain.value=this.muted?0:0.7; this.gain.connect(this.ctx.destination); }
+    const myFlag = ++this.stopFlag;
+    const byteStart = tr.start*2352, byteEnd = tr.end*2352;
+    const CHUNK = 2352*75; // ~1s
+    let pos = byteStart;
+    let nextTime = this.ctx.currentTime + 0.15;
+    const pump = async ()=>{
+      if (this.stopFlag!==myFlag) return;
+      // keep ~2s scheduled
+      while (nextTime < this.ctx.currentTime + 2.0){
+        if (pos >= byteEnd) pos = byteStart; // loop
+        const len = Math.min(CHUNK, byteEnd - pos);
+        let bytes;
+        try { bytes = await fetchRange(pos, len); } catch { return; }
+        if (this.stopFlag!==myFlag) return;
+        pos += len;
+        const n = (bytes.length>>2);
+        const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+        const buf = this.ctx.createBuffer(2, n, 44100);
+        const L=buf.getChannelData(0), R=buf.getChannelData(1);
+        for (let i=0;i<n;i++){ L[i]=dv.getInt16(i*4,true)/32768; R[i]=dv.getInt16(i*4+2,true)/32768; }
+        const src = this.ctx.createBufferSource();
+        src.buffer=buf; src.connect(this.gain);
+        if (nextTime < this.ctx.currentTime) nextTime = this.ctx.currentTime + 0.05;
+        src.start(nextTime); nextTime += buf.duration;
+        this.sources.push(src);
+        this.sources = this.sources.filter(s=>s.buffer); // light prune
+      }
+      if (this.stopFlag===myFlag) setTimeout(pump, 400);
+    };
+    pump();
+  }
+}
+const music = new Music();
+
+// ---------- sound effects (SFX/*.RAW, 8-bit unsigned mono @ 11025 Hz) ----------
+class Sfx {
+  constructor(){ this.buffers=[]; this.gain=null; this.muted=false; this.loops={}; this.built=false; }
+  ensure(){ const ctx=audioCtx(); if(!this.gain){ this.gain=ctx.createGain(); this.gain.gain.value=this.muted?0:0.55; this.gain.connect(ctx.destination); } return ctx; }
+  build(){
+    const ctx=this.ensure();
+    const n=ex.sfx_count(); this.buffers=new Array(n);
+    for(let id=0;id<n;id++){
+      const p=ex.sfx_ptr(id)>>>0, l=ex.sfx_len(id)>>>0;
+      if(!l){ this.buffers[id]=null; continue; }
+      const bytes=mem8().subarray(p,p+l);
+      const buf=ctx.createBuffer(1,l,11025);
+      const ch=buf.getChannelData(0);
+      for(let i=0;i<l;i++) ch[i]=(bytes[i]-128)/128; // unsigned 8-bit -> [-1,1)
+      this.buffers[id]=buf;
+    }
+    this.built=true;
+  }
+  play(id,vol=1){ if(!this.built)return; const ctx=this.ensure(); const b=this.buffers[id]; if(!b)return;
+    const s=ctx.createBufferSource(); s.buffer=b;
+    if(vol!==1){ const g=ctx.createGain(); g.gain.value=vol; s.connect(g); g.connect(this.gain); } else s.connect(this.gain);
+    s.start(); }
+  setLoop(id,on){
+    if(on && !this.loops[id]){ if(!this.built)return; const ctx=this.ensure(); const b=this.buffers[id]; if(!b)return;
+      const s=ctx.createBufferSource(); s.buffer=b; s.loop=true; s.connect(this.gain); s.start(); this.loops[id]=s; }
+    else if(!on && this.loops[id]){ try{this.loops[id].stop();}catch{} delete this.loops[id]; }
+  }
+  stopLoops(){ for(const k in this.loops){ try{this.loops[k].stop();}catch{} } this.loops={}; }
+  setMuted(m){ this.muted=m; if(this.gain) this.gain.gain.value=m?0:0.55; if(m) this.stopLoops(); }
+}
+const sfx = new Sfx();
+if(location.hostname==='localhost'||location.hostname==='127.0.0.1') window.__sfx=sfx;
+// loop sound ids match the Rust SFX order (SKID=8, BRAKES=9, ON_SNOW=10, ON_WASTE=11)
+const LOOP_IDS = [[1,8],[2,9],[4,10],[8,11]];
+
+async function loadShop(){
+  try{
+    await driveLoad(()=>ex.load_shop_text(0));
+    const p=ex.shop_text_ptr(), l=ex.shop_text_len();
+    const bytes=mem8().subarray(p,p+l);
+    let s=''; for(let i=0;i<l;i++) s+=String.fromCharCode(bytes[i]); // CP437 printable == latin1 for this text
+    const lines=s.split(/\r?\n/).filter(x=>x.length);
+    shopDesc=[]; for(let c=0;c<5;c++) shopDesc.push(lines.slice(c*4,c*4+4));
+  }catch(e){ shopDesc=[]; }
+}
+
+// ---------- menu state ----------
+const el = id => document.getElementById(id);
+let mode='single', selTrack=3, trackList=ALL;
+const statusEl = el('status'), loadfill = el('loadfill'), errEl = el('err');
+
+function renderTracks(){
+  const box = el('tracks'); box.innerHTML='';
+  el('trackLabel').textContent = mode==='single' ? 'Track' : (mode==='arcade'?'Arcade cup — 15 tracks':'Management cup — 15 tracks');
+  const list = mode==='single' ? ALL : (mode==='arcade'?ARCADE:MGMT);
+  trackList = list;
+  list.forEach((t,i)=>{
+    const b=document.createElement('button'); b.className='tk'+(mode==='single'&&t===selTrack?' sel':'');
+    b.innerHTML = `<b>${mode==='single'?t:(i+1)+'. '+t}</b><small>${TRACK_NAMES[t]} · ${LAPS[t]} laps</small>`;
+    b.onclick=()=>{ if(mode==='single'){ selTrack=t; renderTracks(); loadPreview(t); } };
+    box.appendChild(b);
+  });
+  if (mode!=='single'){ selTrack=list[0]; loadPreview(selTrack); el('trackInfo').textContent = `${list.length}-race championship. You race every track; points ${POINTS.join(', ')} for the top 8.`; }
+}
+
+let previewing=0;
+async function loadPreview(t){
+  const token = ++previewing;
+  el('trackInfo').textContent = `${TRACK_NAMES[t]} — track ${t}, ${LAPS[t]} laps.`;
+  try{
+    await driveLoad(()=>ex.load_preview(t));
+    if (token!==previewing) return;
+    const w=ex.preview_w(), h=ex.preview_h(), p=ex.preview_ptr();
+    if (!w) return;
+    const cv=el('preview'); cv.width=w; cv.height=h;
+    const img=new ImageData(w,h); img.data.set(mem8().subarray(p,p+w*h*4)); cv.getContext('2d').putImageData(img,0,0);
+  }catch(e){ /* preview is best-effort */ }
+}
+
+function setMode(m){
+  [...el('modeSeg').children].forEach(x=>x.classList.toggle('on', x.dataset.mode===m));
+  mode=m; renderTracks();
+}
+el('modeSeg').addEventListener('click', e=>{
+  const b=e.target.closest('button[data-mode]'); if(!b) return;
+  setMode(b.dataset.mode);
+});
+
+// ---------- input ----------
+// P1 = arrow keys, P2 = WASD (both remappable on the CONTROLS screen). In 1-player mode WASD also
+// drives P1 (either scheme works). KEYS1/KEYS2 are rebuilt from `keymap`.
+let input1=0, input2=0, numPlayers=1;
+let keymap = { p1:{up:'ArrowUp',down:'ArrowDown',left:'ArrowLeft',right:'ArrowRight'},
+               p2:{up:'KeyW',down:'KeyS',left:'KeyA',right:'KeyD'} };
+let KEYS1={}, KEYS2={};
+function rebuildKeyLookup(){ KEYS1={}; KEYS2={}; const A=keymap.p1,B=keymap.p2;
+  KEYS1[A.up]=1;KEYS1[A.down]=2;KEYS1[A.left]=4;KEYS1[A.right]=8;
+  KEYS2[B.up]=1;KEYS2[B.down]=2;KEYS2[B.left]=4;KEYS2[B.right]=8; }
+rebuildKeyLookup();
+addEventListener('keydown',e=>{
+  if (screenMode==='intro'){ dismissIntro(); e.preventDefault(); return; }
+  if (screenMode==='main'){ mainKey(e); e.preventDefault(); return; }
+  if (screenMode==='setup'){ setupKey(e); e.preventDefault(); return; }
+  if (screenMode==='tracklist'){ tracklistKey(e); e.preventDefault(); return; }
+  if (screenMode==='options'){ optionsKey(e); e.preventDefault(); return; }
+  if (screenMode==='names'){ nameKey(e); e.preventDefault(); return; }
+  if (screenMode==='controls'){ controlsKey(e); e.preventDefault(); return; }
+  if (screenMode==='result' && menuMode==='original'){ resultKey(e); e.preventDefault(); return; }
+  if (screenMode==='shop'){ shopKey(e); e.preventDefault(); return; }
+  if (e.code in KEYS1){ input1|=KEYS1[e.code]; e.preventDefault(); }
+  if (e.code in KEYS2){ if(numPlayers>1) input2|=KEYS2[e.code]; else input1|=KEYS2[e.code]; e.preventDefault(); }
+  if (e.code==='KeyM'){ const m=!music.muted; music.setMuted(m); sfx.setMuted(m); el('musicChip').style.opacity=m?0.4:1; }
+  if (e.code==='KeyV' && running && numPlayers<2){ viewMode=viewMode?0:1; ex.set_view_mode(viewMode); }
+  if (e.code==='Escape'){ quitRace(); }
+});
+addEventListener('keyup',e=>{
+  if (e.code in KEYS1){ input1&=~KEYS1[e.code]; e.preventDefault(); }
+  if (e.code in KEYS2){ input2&=~KEYS2[e.code]; input1&=~KEYS2[e.code]; e.preventDefault(); }
+});
+
+// ---------- race loop ----------
+const stage=el('stage'), gameCanvas=el('game'), gctx=gameCanvas.getContext('2d');
+let frameImg = new ImageData(640,480);
+let running=false, lastT=0, champ=null, prevPhase=0, lastGo=-9999, viewMode=1;
+
+function showStage(on){ stage.style.display = on?'flex':'none'; el('wrap').style.filter = on?'blur(0)':'none'; }
+
+// Which front-end is active: 'original' = the in-engine game menus (HTML panel hidden),
+// 'classic' = the compact HTML control panel (no intro / in-engine menus). Persisted.
+let menuMode = (()=>{ try { return localStorage.getItem('nitroMenuMode') || 'original'; } catch(e){ return 'original'; } })();
+function saveMenuMode(m){ menuMode=m; try { localStorage.setItem('nitroMenuMode', m); } catch(e){} }
+function switchToOriginal(){ saveMenuMode('original'); el('wrap').style.display='none'; playIntro().catch(()=>{}); }
+function switchToClassic(){ saveMenuMode('classic'); el('wrap').style.display=''; closeMenus(); }
+
+// ---------- the game's own menu / ending screens (decoded in wasm) ----------
+// SCREEN_FILES order in rust/src/game.rs
+const SCREEN = { MAIN:0, TITLE:1, RACE_P:2, OVER_P:3, CONGRATU:4, EASY:5, GAMEOVER:6, SHOP:7, OPTIONS:8, NAMES:9, CONTROL:10, SINGLE:11 };
+let screenMode = null; // null | 'intro' | 'main' | 'setup' | 'tracklist' | 'options' | 'names' | 'controls' | 'result' | 'shop'
+let playerNames = ['',''];
+const ENC = new TextEncoder();
+function drawStr(s, x, y, color, centre, font, raw){
+  const bytes = ENC.encode(raw ? String(s) : String(s).toUpperCase());
+  if (!bytes.length) return;
+  const ptr = ex.alloc(bytes.length); mem8().set(bytes, ptr);
+  ex.screen_text(x|0, y|0, color|0, centre?1:0, font|0);
+}
+function strWidth(s, font){ const bytes = ENC.encode(String(s).toUpperCase()); if(!bytes.length) return 0;
+  const ptr = ex.alloc(bytes.length); mem8().set(bytes, ptr); return ex.screen_text_width(font|0); }
+// Load one of the original screens, draw the given text lines over it, blit to the game canvas.
+async function showScreen(id, lines){
+  try { await driveLoad(()=>ex.load_screen(id)); }
+  catch(e){ return false; }
+  for (const d of (lines||[])){ if (d.spr!==undefined) ex.screen_sprite(d.set|0, d.spr, d.x, d.y);
+    else drawStr(d.t, d.right ? d.x-strWidth(d.t, d.f||0) : d.x, d.y, d.c||0, d.ctr, d.f||0, d.raw); }
+  const w=ex.screen_w()||640, h=ex.screen_h()||480, p=ex.screen_ptr();
+  if (gameCanvas.width!==w || gameCanvas.height!==h){ gameCanvas.width=w; gameCanvas.height=h; frameImg=new ImageData(w,h); }
+  const img=new ImageData(w,h); img.data.set(mem8().subarray(p,p+w*h*4)); gctx.putImageData(img,0,0);
+  return true;
+}
+
+// original title screen as a dismissible intro splash
+async function playIntro(){
+  screenMode='intro';
+  el('overlay').classList.add('screen');
+  el('hud').style.display='none'; el('countdown').textContent='';
+  showStage(true);
+  const ok = await showScreen(SCREEN.TITLE, []);
+  if (!ok){ dismissIntro(); return; }
+  el('msg').innerHTML = `<div class="introHint">▶ Click or press any key to start</div>`;
+}
+function dismissIntro(){
+  if (screenMode!=='intro') return;
+  el('msg').innerHTML=''; openMain(); // the title leads into the game's own MAIN menu
+}
+if(location.hostname==='localhost'||location.hostname==='127.0.0.1'){ window.__showScreen=showScreen; window.__SCREEN=SCREEN; window.__getKeymap=()=>keymap; window.__state=()=>({mode,selTrack,laps:+el('laps').value,diff:+el('diff').value,screenMode,shop:{mode:shopMode,cat:shopCat,lvl:shopLvl},champ:champ&&{money:champ.money,upgrades:{...champ.upgrades},idx:champ.idx}}); } // dev test hook
+
+// ---------- LPF animation playback (GAMEWON ending + shop upgrade clips) ----------
+// ANIM_FILES order in rust/src/game.rs; shop category -> clip base (+level-1)
+const ANIM_BASE = { pitcrew:4, mechanic:8, engine:12, brakes:16, tyres:20 };
+class AnimPlayer {
+  constructor(){ this.timer=null; this.token=0; }
+  stop(){ if(this.timer){ clearInterval(this.timer); this.timer=null; } this.token++; }
+  async play(id, onFrame){
+    this.stop(); const my=++this.token;
+    try{ await driveLoad(()=>ex.load_anim(id)); }catch(e){ return; }
+    if(my!==this.token) return;
+    const fps = ex.anim_fps()||10;
+    const step = ()=>{ if(my!==this.token) return; ex.anim_next(); onFrame(); };
+    step(); // show frame 0 immediately
+    this.timer = setInterval(step, Math.max(16, 1000/fps));
+  }
+}
+const animPlayer = new AnimPlayer();
+// copy the top-left cropW x cropH of the current 320x200 anim frame into a canvas
+function drawAnimCrop(ctx, cropW, cropH){
+  const w=ex.anim_w(), h=ex.anim_h(); if(!w) return;
+  const p=ex.anim_rgba_ptr()>>>0; const src=mem8().subarray(p,p+w*h*4);
+  const img=ctx.createImageData(cropW,cropH);
+  for(let y=0;y<cropH;y++){ const so=(y*w)*4, dstO=(y*cropW)*4; img.data.set(src.subarray(so,so+cropW*4), dstO); }
+  ctx.putImageData(img,0,0);
+}
+
+// ---------- the game's own OPTIONS / NAME-ENTRY menus (rendered over the originals) ----------
+const VIEW_LABELS = { 1:'SCROLLING', 2:'SPLIT SCREEN', 0:'WHOLE TRACK' };
+const VIEW_CYCLE = [1,2,0];
+const DIFF_LABELS = ['EASY','NORMAL','HARD'];
+let optSel=0, nameSel=0;
+const OPT_N = 6; // VIEW, DIFFICULTY, PLAYERS, NAMES, CONTROLS, BACK
+
+let optReturn='html'; // where Options' BACK goes: 'html' (classic shell) or 'main' (in-engine menu)
+async function openOptions(from){
+  optReturn = (from==='main') ? 'main' : 'html';
+  screenMode='options'; optSel=0;
+  el('overlay').classList.add('screen'); el('hud').style.display='none'; el('hud2').style.display='none';
+  el('msg').innerHTML=''; showStage(true);
+  await renderOptions();
+}
+function leaveOptions(){ if(optReturn==='main') openMain(); else closeMenus(); }
+function closeMenus(){ exitScreenMode(); showStage(false); el('msg').innerHTML=''; }
+async function renderOptions(){
+  const vm=+el('view').value, players=vm===2?2:1;
+  const items=[['VIEW MODE', VIEW_LABELS[vm]],['DIFFICULTY', DIFF_LABELS[+el('diff').value]],
+    ['PLAYERS', String(players)],['PLAYER NAMES',''],['CONTROLS',''],['BACK','']];
+  const lines=[]; let y=150;
+  items.forEach((it,i)=>{ lines.push({t: it[1]?it[0]+':  '+it[1]:it[0], x:320, y, c:i===optSel?2:0, ctr:1}); y+=46; });
+  lines.push({t:'LEFT RIGHT CHANGE   ENTER OK', x:320, y:446, c:0, ctr:1});
+  await showScreen(SCREEN.OPTIONS, lines);
+}
+function optionsKey(e){
+  if(e.code==='ArrowUp'||e.code==='KeyW'){ optSel=(optSel+OPT_N-1)%OPT_N; renderOptions(); }
+  else if(e.code==='ArrowDown'||e.code==='KeyS'){ optSel=(optSel+1)%OPT_N; renderOptions(); }
+  else if(e.code==='ArrowLeft'||e.code==='ArrowRight'||e.code==='KeyA'||e.code==='KeyD'){
+    const dir = (e.code==='ArrowLeft'||e.code==='KeyA')?-1:1;
+    if(optSel===0){ let vm=+el('view').value, idx=VIEW_CYCLE.indexOf(vm); el('view').value=VIEW_CYCLE[(idx+dir+3)%3]; }
+    else if(optSel===1){ el('diff').value = String((((+el('diff').value)+dir)%3+3)%3); }
+    else if(optSel===2){ const vm=+el('view').value; el('view').value = (vm===2)?1:2; } // toggle 1<->2 players (2 = split)
+    renderOptions();
+  }
+  else if(e.code==='Enter'){ if(optSel===3) openNames(); else if(optSel===4) openControls(); else if(optSel===5) leaveOptions(); }
+  else if(e.code==='Escape'){ leaveOptions(); }
+}
+async function openNames(){ screenMode='names'; nameSel=0; await renderNames(); }
+async function renderNames(){
+  const vm=+el('view').value, players=vm===2?2:1;
+  const FIELD_Y=[132,260,388]; const lines=[];
+  for(let i=0;i<3;i++){
+    if(i<players){ const cur=(i===nameSel)?'_':''; lines.push({t:(playerNames[i]||'')+cur, x:190, y:FIELD_Y[i], c:i===nameSel?2:0}); }
+    else lines.push({t:'(NOT USED)', x:190, y:FIELD_Y[i], c:0});
+  }
+  lines.push({t:'UP DOWN SWITCH   ENTER DONE', x:320, y:462, c:0, ctr:1});
+  await showScreen(SCREEN.NAMES, lines);
+}
+function nameKey(e){
+  const vm=+el('view').value, players=vm===2?2:1;
+  if(e.key && e.key.length===1 && /[a-zA-Z0-9 ]/.test(e.key)){ if((playerNames[nameSel]||'').length<12) playerNames[nameSel]=(playerNames[nameSel]||'')+e.key.toUpperCase(); }
+  else if(e.code==='Backspace'){ playerNames[nameSel]=(playerNames[nameSel]||'').slice(0,-1); }
+  else if(e.code==='ArrowDown'){ nameSel=Math.min(players-1,nameSel+1); }
+  else if(e.code==='ArrowUp'){ nameSel=Math.max(0,nameSel-1); }
+  else if(e.code==='Enter'||e.code==='Escape'){ screenMode='options'; renderOptions(); return; }
+  renderNames();
+}
+
+// ---------- the game's own CONTROLS screen (rebindable keys over CONTROL.LB_ + CONTROL.AN_) ----------
+let ctrlSel=0, ctrlListening=false;
+// rows: [player, action, label]; 0-3 = P1 column, 4-7 = P2 column, 8 = DONE
+const CTRL_ROWS = [['p1','up','ACCEL'],['p1','down','BRAKE'],['p1','left','LEFT'],['p1','right','RIGHT'],
+                   ['p2','up','ACCEL'],['p2','down','BRAKE'],['p2','left','LEFT'],['p2','right','RIGHT']];
+function keyLabel(code){
+  if(code.startsWith('Key')) return code.slice(3);
+  if(code.startsWith('Digit')) return code.slice(5);
+  if(code.startsWith('Arrow')) return code.slice(5).toUpperCase();
+  return ({Space:'SPACE',ShiftLeft:'LSHIFT',ShiftRight:'RSHIFT',ControlLeft:'LCTRL',ControlRight:'RCTRL',
+    Period:'DOT',Comma:'COMMA',Semicolon:'SEMI',Enter:'ENTER',Tab:'TAB'}[code]) || code.toUpperCase();
+}
+function blitScreen(){ const p=ex.screen_ptr(),w=ex.screen_w(),h=ex.screen_h();
+  const img=new ImageData(w,h); img.data.set(mem8().subarray(p,p+w*h*4)); gctx.putImageData(img,0,0); }
+async function openControls(){
+  screenMode='controls'; ctrlSel=0; ctrlListening=false;
+  await renderControls();
+  // the CONTROL.AN_ clip (keyboard / joypad) clipped into player 3's panel
+  animPlayer.play(2 /*CONTROL*/, ()=>{ if(screenMode==='controls'){ ex.overlay_anim_on_screen(460,198,1,162,150); blitScreen(); } });
+}
+async function renderControls(){
+  const ROW_Y=[214,246,278,310]; const lines=[];
+  CTRL_ROWS.forEach((r,i)=>{
+    const col = i<4 ? {x:30,kx:118} : {x:248,kx:336};
+    const y = ROW_Y[i%4]; const sel = i===ctrlSel;
+    const keyTxt = (sel&&ctrlListening) ? 'PRESS KEY' : keyLabel(keymap[r[0]][r[1]]);
+    lines.push({t:r[2], x:col.x, y, c:sel?2:0, f:1});
+    lines.push({t:keyTxt, x:col.kx, y, c:sel?2:0, f:1});
+  });
+  if(ctrlSel===8) lines.push({t:'DONE', x:320, y:440, c:2, ctr:1}); // highlight over the art's DONE bar
+  await showScreen(SCREEN.CONTROL, lines);
+}
+function leaveControls(){ screenMode='options'; animPlayer.stop(); renderOptions(); }
+function controlsKey(e){
+  if(ctrlListening){
+    if(e.code!=='Escape' && e.code!=='Enter'){
+      const slot=CTRL_ROWS[ctrlSel]; const used=Object.values(keymap.p1).concat(Object.values(keymap.p2));
+      if(!used.includes(e.code) || keymap[slot[0]][slot[1]]===e.code){ keymap[slot[0]][slot[1]]=e.code; rebuildKeyLookup(); }
+    }
+    ctrlListening=false; renderControls(); return;
+  }
+  if(e.code==='ArrowUp'){ ctrlSel=(ctrlSel+8)%9; renderControls(); }
+  else if(e.code==='ArrowDown'){ ctrlSel=(ctrlSel+1)%9; renderControls(); }
+  else if(e.code==='ArrowLeft'){ if(ctrlSel<8) ctrlSel=(ctrlSel+4)%8; renderControls(); }
+  else if(e.code==='ArrowRight'){ if(ctrlSel<8) ctrlSel=(ctrlSel+4)%8; renderControls(); }
+  else if(e.code==='Enter'){ if(ctrlSel===8) leaveControls(); else { ctrlListening=true; renderControls(); } }
+  else if(e.code==='Escape'){ leaveControls(); }
+}
+
+// ---------- the game's own front-end: MAIN menu -> race setup (SINGLE) -> track list ----------
+let mainSel=0, setupSel=0, trackSel=0;
+const LAP_OPTS = [ {v:'0',label:'FULL'}, {v:'2',label:'2'}, {v:'3',label:'3'}, {v:'5',label:'5'} ];
+const MODE_LABELS = { single:'SINGLE RACE', arcade:'ARCADE CUP', mgmt:'MANAGEMENT CUP' };
+function enterMenuMode(){ el('overlay').classList.add('screen'); el('hud').style.display='none'; el('hud2').style.display='none'; el('msg').innerHTML=''; showStage(true); }
+
+// MAIN menu
+async function openMain(){ screenMode='main'; mainSel=0; enterMenuMode(); await renderMain(); }
+async function renderMain(){
+  const items=['START GAME','OPTIONS','EXIT']; const lines=[]; let y=252;
+  items.forEach((t,i)=>{ lines.push({t, x:320, y, c:i===mainSel?2:0, ctr:1}); y+=52; });
+  await showScreen(SCREEN.MAIN, lines);
+}
+function mainKey(e){
+  if(e.code==='ArrowUp'||e.code==='KeyW'){ mainSel=(mainSel+2)%3; renderMain(); }
+  else if(e.code==='ArrowDown'||e.code==='KeyS'){ mainSel=(mainSel+1)%3; renderMain(); }
+  else if(e.code==='Enter'){ if(mainSel===0) openSetup(); else if(mainSel===1){ openOptions('main'); } else switchToClassic(); }
+}
+
+// race-setup (SINGLE) screen
+async function openSetup(){ screenMode='setup'; setupSel=0; enterMenuMode(); await renderSetup(); }
+async function renderSetup(){
+  const lapLabel = (LAP_OPTS.find(o=>o.v===el('laps').value)||LAP_OPTS[2]).label;
+  const trackVal = mode==='single' ? TRACK_NAMES[selTrack] : (mode==='arcade'?'ARCADE 15':'MGMT 15');
+  const items=[['GAME MODE', MODE_LABELS[mode]],['TRACK', trackVal],['LAPS', lapLabel],
+    ['DIFFICULTY', DIFF_LABELS[+el('diff').value]],['RACE',''],['BACK','']];
+  const lines=[]; let y=138;
+  items.forEach((it,i)=>{ lines.push({t: it[1]?it[0]+':  '+it[1]:it[0], x:320, y, c:i===setupSel?2:0, ctr:1}); y+=48; });
+  lines.push({t:'LEFT RIGHT CHANGE   ENTER OK', x:320, y:444, c:0, ctr:1});
+  await showScreen(SCREEN.SINGLE, lines);
+}
+const SETUP_N = 6;
+function setupKey(e){
+  if(e.code==='ArrowUp'||e.code==='KeyW'){ setupSel=(setupSel+SETUP_N-1)%SETUP_N; renderSetup(); }
+  else if(e.code==='ArrowDown'||e.code==='KeyS'){ setupSel=(setupSel+1)%SETUP_N; renderSetup(); }
+  else if(e.code==='ArrowLeft'||e.code==='ArrowRight'||e.code==='KeyA'||e.code==='KeyD'){
+    const dir=(e.code==='ArrowLeft'||e.code==='KeyA')?-1:1;
+    if(setupSel===0){ const ms=['single','arcade','mgmt']; let i=ms.indexOf(mode); setMode(ms[(i+dir+3)%3]); }
+    else if(setupSel===1 && mode==='single'){ selTrack=((selTrack-1+dir+30)%30)+1; loadPreview(selTrack); }
+    else if(setupSel===2){ let i=LAP_OPTS.findIndex(o=>o.v===el('laps').value); el('laps').value=LAP_OPTS[((i<0?2:i)+dir+4)%4].v; }
+    else if(setupSel===3){ el('diff').value=String((((+el('diff').value)+dir)%3+3)%3); }
+    renderSetup();
+  }
+  else if(e.code==='Enter'){
+    if(setupSel===1 && mode==='single') openTrackList();
+    else if(setupSel===4){ closeMenus(); launchRace(); }
+    else if(setupSel===5) openMain();
+  }
+  else if(e.code==='Escape'){ openMain(); }
+}
+
+// track-select list (single race)
+async function openTrackList(){ screenMode='tracklist'; trackSel=selTrack; await renderTrackList(); }
+async function renderTrackList(){
+  const WIN=8; let top=Math.max(1, Math.min(trackSel-4, 30-WIN+1)); if(top<1)top=1;
+  const lines=[]; let y=112;
+  for(let t=top;t<top+WIN && t<=30;t++){
+    lines.push({t:t+'  '+TRACK_NAMES[t]+'  '+LAPS[t]+' LAPS', x:320, y, c:t===trackSel?2:0, ctr:1}); y+=40;
+  }
+  lines.push({t:'UP DOWN SELECT   ENTER OK', x:320, y:452, c:0, ctr:1});
+  await showScreen(SCREEN.SINGLE, lines);
+}
+function tracklistKey(e){
+  if(e.code==='ArrowUp'||e.code==='KeyW'){ trackSel=trackSel<=1?30:trackSel-1; renderTrackList(); }
+  else if(e.code==='ArrowDown'||e.code==='KeyS'){ trackSel=trackSel>=30?1:trackSel+1; renderTrackList(); }
+  else if(e.code==='Enter'){ selTrack=trackSel; loadPreview(selTrack); openSetup(); }
+  else if(e.code==='Escape'){ openSetup(); }
+}
+
+async function startRace(track){
+  errEl.textContent=''; statusEl.textContent='Loading '+TRACK_NAMES[track]+'…'; loadfill.style.width='0%';
+  el('go').disabled=true;
+  try{
+    await driveLoad(()=>ex.load_track(track), f=>{ loadfill.style.width=Math.min(100,(f/900000*100))+'%'; });
+  }catch(e){ errEl.textContent='Load failed: '+e.message; el('go').disabled=false; return; }
+  loadfill.style.width='100%';
+  const gridPos = +el('grid').value;
+  const lapsSel = +el('laps').value;
+  const up = (champ && champ.shop) ? champ.upgrades : {engine:0,mechanic:0,brakes:0,tyres:0,pitcrew:0};
+  ex.set_upgrades(up.engine, up.mechanic, up.brakes, up.tyres, up.pitcrew);
+  ex.set_difficulty(+el('diff').value);
+  viewMode = +el('view').value;
+  numPlayers = viewMode===2 ? 2 : 1;
+  const p2slot = numPlayers>1 ? (gridPos<7 ? gridPos+1 : gridPos-1) : -1; // a distinct grid slot for P2
+  raceP1Slot = gridPos; raceP2Slot = p2slot;
+  ex.set_view_mode(viewMode);
+  ex.start_race(gridPos, lapsSel, p2slot);
+  input1=0; input2=0;
+  el('hud2').style.display = numPlayers>1 ? 'flex' : 'none';
+  sfx.stopLoops();
+  if (+el('music').value && !sfx.built) sfx.build(); // decode SFX once (also respects the audio toggle)
+  else if (+el('music').value) sfx.ensure();
+  el('trackChip').textContent = `${track}. ${TRACK_NAMES[track]}`;
+  // music
+  music.stop();
+  if (+el('music').value){ const code=ex.cd_music_code(); music.play(code+1); el('musicChip').style.opacity=music.muted?0.4:1; }
+  el('go').disabled=false;
+  el('msg').innerHTML='';
+  exitScreenMode();
+  showStage(true);
+  running=true; lastT=performance.now(); requestAnimationFrame(loop);
+}
+
+let finishedShown=false;
+function loop(t){
+  if (!running) return;
+  let dt = t-lastT; lastT=t; if (dt>60) dt=60;
+  ex.tick(dt, input1, input2);
+  ex.render();
+  const vw=ex.fb_w(), vh=ex.fb_h(), p=ex.fb_ptr();
+  if (gameCanvas.width!==vw || gameCanvas.height!==vh){ gameCanvas.width=vw; gameCanvas.height=vh; frameImg=new ImageData(vw,vh); }
+  frameImg.data.set(mem8().subarray(p,p+vw*vh*4)); gctx.putImageData(frameImg,0,0);
+  const phase=ex.race_phase();
+  // sound effects: play queued one-shots, manage continuous loops (racing only)
+  if (sfx.built){
+    let sid; while((sid=ex.sfx_poll())>=0) sfx.play(sid);
+    if (phase===2){ const lp=ex.sfx_loops(); for (const [bit,id] of LOOP_IDS) sfx.setLoop(id, (lp&bit)!==0); }
+    else sfx.stopLoops();
+  }
+  // DOM HUD
+  el('hLap').textContent = ex.player_lap()+'/'+ex.total_laps();
+  el('hPos').textContent = ex.player_place()+'/'+ex.car_count();
+  el('hSpd').textContent = ex.player_speed();
+  const nit = ex.player_nitro();
+  el('hNitro').style.width = nit+'%';
+  el('hNitroCell').classList.toggle('on', nit>0);
+  el('hDmg').style.width = ex.player_damage()+'%';
+  if (numPlayers>1){
+    el('h2Lap').textContent = ex.p2_lap()+'/'+ex.total_laps();
+    el('h2Pos').textContent = ex.p2_place()+'/'+ex.car_count();
+    el('h2Spd').textContent = ex.p2_speed();
+    const n2 = ex.p2_nitro();
+    el('h2Nitro').style.width = n2+'%';
+    el('h2NitroCell').classList.toggle('on', n2>0);
+    el('h2Dmg').style.width = ex.p2_damage()+'%';
+  }
+  const cd = ex.countdown_val();
+  const pit = ex.player_pit();
+  el('countdown').style.fontSize = pit ? '54px' : '';
+  el('countdown').textContent = pit ? '⛽ PIT STOP' : (phase===1 ? (cd>=1?cd:'') : (phase===2 && ex.countdown_val()===-1 && t-lastGo<700 ? 'GO!' : ''));
+  if (phase===2 && prevPhase===1) lastGo=t;
+  prevPhase=phase;
+  if (phase===3 && !finishedShown){ finishedShown=true; el('countdown').textContent=''; onFinished(); }
+  requestAnimationFrame(loop);
+}
+
+let lastResult = null, shopSel = 0;
+function champStandings(){
+  return Object.entries(champ.points).map(([s,p])=>({slot:+s,pts:p,you:+s===champ.gridPos}))
+    .sort((a,b)=>b.pts-a.pts);
+}
+let raceP1Slot=-1, raceP2Slot=-1;
+const drvName = r => r.slot===raceP1Slot ? (playerNames[0]||'PLAYER 1')
+  : (r.slot===raceP2Slot ? (playerNames[1]||'PLAYER 2') : 'CPU '+r.slot);
+
+async function onFinished(){
+  running=false; screenMode='result';
+  el('overlay').classList.add('screen'); el('hud').style.display='none'; el('hud2').style.display='none'; el('countdown').textContent='';
+  const n = ex.car_count(); const res=[];
+  for (let i=0;i<n;i++) res.push({ slot:ex.car_slot(i), place:ex.car_place(i), you:!!ex.car_is_player(i),
+    time:ex.car_time_ms(i), best:ex.car_best_lap_ms(i), livery:ex.car_livery(i) });
+  res.sort((a,b)=>a.place-b.place);
+  res.forEach((r,i)=>{ r.place=i+1; }); // the engine ranks 1..N without ties; keep it that way regardless
+  const place = (res.find(r=>r.slot===raceP1Slot)||res.find(r=>r.you)||{place:0}).place; // player 1's finishing place
+  let prize = 0, picked = 0;
+  if (champ){
+    for (const r of res){ champ.points[r.slot] = (champ.points[r.slot]||0) + (POINTS[r.place-1]||0);
+      if (champ.shop) champ.cash[r.slot] = (champ.cash[r.slot]||0) + (PRIZE[r.place-1]||0); }
+    champ.done++;
+    if (champ.shop){ prize = PRIZE[place-1]||0; picked = ex.player_pickup_money(); champ.money += prize + picked; }
+  }
+  lastResult = { res, place, prize, picked };
+  const finalRace = champ && champ.done >= champ.list.length;
+  if (menuMode==='original'){
+    // the game's own flow, keyboard driven: RACE POSITIONS -> OVERALL POSITIONS -> shop / next race / ending
+    resultStep='race'; el('msg').innerHTML=''; await showRacePositions();
+  }
+  else if (finalRace){ await showChampEnding(); }
+  else { await showRacePositions(); showResultBar(); }
+}
+
+// ---- placings screens, laid out exactly as NITRO.EXE draws them (race 0x25a88, overall 0x260a8):
+// SHOP.FN_ text at fixed top-left positions indexed by place, RACEP.SP_ livery portraits in the
+// right-hand podium panels. Tables copied from the EXE (0x231f3.. and 0x23359..).
+const PLACINGS = {
+  pod:  [[324,89],[120,135],[528,204]],
+  name: [[239,196],[33,242],[444,311],[83,343],[138,369],[194,395],[249,421],[305,446]],
+  rank: [[33,343],[88,369],[144,395],[199,421],[255,446]],
+  race: { pts: [[340,196],[133,242],[544,311],[264,343],[319,369],[375,395],[430,421],[486,446]],
+          time:[[243,212],[38,258],[448,327],[181,343],[236,369],[292,395],[347,421],[403,446]],
+          cash:[[339,212],[131,258],[542,327],[331,343],[386,369],[442,395],[497,421],[553,446]] },
+  over: { pts: [[340,196],[133,242],[544,311],[216,343],[271,369],[327,395],[382,421],[438,446]],
+          cash:[[339,212],[131,258],[542,327],[283,343],[338,369],[394,395],[449,421],[505,446]] },
+  bestName:[499,122], bestTime:[498,139],
+  na: '----------- NOT AVAILABLE -----------',
+};
+const p2 = n => String(n).padStart(2,'0');
+// the game's time format (0x29507): MM:SS:HH, or "NO TIME" for a car that never took the flag
+const fmtTime = ms => ms<0 ? 'NO TIME' : `${p2(Math.floor(ms/60000))}:${p2(Math.floor(ms/1000)%60)}:${p2(Math.floor(ms/10)%100)}`;
+const fmtCash = n => '$' + String(n).replace(/\B(?=(\d{3})+$)/g, ','); // 0x1c5f6: '$' + comma-grouped
+const T = (t,[x,y]) => ({t, x, y, f:2});
+// a small prompt in the corner while the in-engine menus are the active front-end (not in the original)
+const resultHint = txt => menuMode==='original' ? [{t:txt, x:632, y:468, f:1, right:1}] : [];
+
+async function showRacePositions(){
+  const res = lastResult.res, L = PLACINGS, lines = [];
+  res.forEach((r,i)=>{
+    const k = r.place-1; if (k<0 || k>7) return;
+    lines.push(T(drvName(r), L.name[k]));
+    lines.push(T((POINTS[k]||0)+' PTS', L.race.pts[k]));
+    lines.push(T(fmtTime(r.time), L.race.time[k]));
+    if (champ && champ.shop) lines.push(T(fmtCash(PRIZE[k]||0), L.race.cash[k]));
+    if (k>=3) lines.push(T(String(k+1), L.rank[k-3]));
+    else lines.push({spr:r.livery, x:L.pod[k][0], y:L.pod[k][1]});
+  });
+  for (let k=Math.max(3,res.length); k<8; k++) lines.push(T(L.na, L.rank[k-3]));
+  const fast = res.filter(r=>r.best>=0).sort((a,b)=>a.best-b.best)[0];
+  if (fast){ lines.push(T(drvName(fast), L.bestName)); lines.push(T(fmtTime(fast.best), L.bestTime)); }
+  lines.push(...resultHint(champ ? 'ENTER - CONTINUE   ESC - QUIT' : 'ENTER - MENU   R - RACE AGAIN'));
+  await showScreen(SCREEN.RACE_P, lines);
+}
+
+// --- OVERALL POSITIONS: championship standings over OVER_P.LB_ (no rank numbers, as in the game) ---
+async function showStandings(){
+  const st = champStandings(), L = PLACINGS, lines = [];
+  st.forEach((s,k)=>{
+    if (k>7) return;
+    lines.push(T(drvName(s), L.name[k]));
+    lines.push(T(s.pts+' PTS', L.over.pts[k]));
+    if (champ.shop) lines.push(T(fmtCash(s.you ? champ.money : (champ.cash[s.slot]||0)), L.over.cash[k]));
+    if (k<3) lines.push({spr:s.slot, x:L.pod[k][0], y:L.pod[k][1]});
+  });
+  for (let k=Math.max(3,st.length); k<8; k++) lines.push(T(L.na, L.rank[k-3]));
+  lines.push(...resultHint('ENTER - CONTINUE   ESC - QUIT'));
+  await showScreen(SCREEN.OVER_P, lines);
+}
+
+// ---- keyboard flow for the result screens when the in-engine menus are the front-end ----
+let resultStep='race', resultBusy=false;
+async function resultAdvance(){
+  if (resultBusy) return; resultBusy=true;
+  try{
+    if (!champ || resultStep==='ending'){ quitRace(); return; }
+    const finalRace = champ.done >= champ.list.length;
+    if (resultStep==='race'){ resultStep='standings'; await showStandings(); }
+    else if (resultStep==='standings'){
+      if (finalRace){ resultStep='ending'; await showChampEnding(); }
+      else if (champ.shop){ openShop(); }
+      else nextChampRace();
+    }
+  } finally { resultBusy=false; }
+}
+function resultKey(e){
+  if (e.repeat) return;
+  if (e.code==='Escape'){ quitRace(); return; }
+  if (e.code==='KeyR' && !champ && resultStep==='race'){ raceAgain(); return; }
+  if (e.code==='Enter' || e.code==='NumpadEnter' || e.code==='Space') resultAdvance();
+}
+function raceAgain(){
+  exitScreenMode(); finishedShown=false; el('msg').innerHTML='';
+  const g=+el('grid').value, p2s=numPlayers>1?(g<7?g+1:g-1):-1;
+  ex.start_race(g, +el('laps').value, p2s); input1=0; input2=0;
+  el('hud2').style.display = numPlayers>1 ? 'flex' : 'none';
+  if(+el('music').value){ music.stop(); music.play(ex.cd_music_code()+1);} running=true; lastT=performance.now(); requestAnimationFrame(loop);
+}
+function openShop(){
+  if (menuMode==='original'){ screenMode='shop'; shopMode=0; shopCat=0; shopLvl=0; shopNote=''; cheatSeq=''; el('msg').innerHTML=''; renderShopScreen(); }
+  else { exitScreenMode(); renderShop(); }
+}
+
+// ---- the in-engine shop on SHOP.LB_ (original-menus front-end) ----
+// Layout from NITRO.EXE's shop (0x1ab8b and helpers): the six buttons are frames 2n / 2n+1
+// (normal / lit) of the highlighted category's panel file at x=452; the four 201x139 panes show
+// that file's level pictures (frames 12-15) and the selected level's ANIMS clip plays in its
+// pane; name (478,24) and funds (478,48) top right, price (478,435) under COST, both in the
+// font's money digits; the description is word-wrapped to 47 columns x 7 lines at (20,390).
+// Two-level navigation as in the game: pick a category, then a level. Buying is the port's
+// own rule (levels in order); the game's YES/NO confirmation is not reproduced.
+const SHOP_BTN  = [[452,93],[452,141],[452,189],[452,237],[452,284],[452,332]];
+const SHOP_PANE = [[17,93],[227,93],[17,242],[227,242]];
+let shopMode=0, shopCat=0, shopLvl=0, shopNote='', shopBusy=false, cheatSeq='';
+// funds / price use the font's money glyphs: a = pound sign, b..k = 0..9, m = comma (0x1c4f3)
+const shopCash = n => 'a' + String(n).replace(/\B(?=(\d{3})+$)/g, ',').replace(/\d/g, d=>String.fromCharCode(98+ +d)).replace(/,/g,'m');
+// the game breaks at the last space within 47 characters; the font is proportional, so also keep
+// each line inside the description box (x 20..425) in pixels
+function wrap47(text){
+  const out=[]; let line='';
+  for (const w of String(text).toUpperCase().split(/\s+/).filter(Boolean)){
+    const next = line ? line+' '+w : w;
+    if (line && (next.length>46 || strWidth(next,2)>404)){ out.push(line); line=w; } else line = next;
+  }
+  if (line) out.push(line);
+  return out.slice(0,7);
+}
+async function renderShopScreen(){
+  if (shopBusy) return; shopBusy=true;
+  try{
+    animPlayer.stop();
+    const set = 1+shopCat, u = champ.upgrades, cat = CATS[shopCat], lines = [];
+    await driveLoad(()=>ex.load_screen_sprites(set));
+    SHOP_PANE.forEach(([x,y],i)=>lines.push({spr:12+i, set, x, y}));
+    SHOP_BTN.forEach(([x,y],i)=>lines.push({spr:2*i+(i===shopCat?1:0), set, x, y}));
+    lines.push({t:playerNames[0]||'PLAYER1', x:478, y:24, f:2, c:0x87});
+    lines.push({t:shopCash(champ.money), x:478, y:48, f:2, c:0x87, raw:1});
+    let hint;
+    if (shopMode===1 && cat){
+      const own = u[cat.key], price = PRICES[shopLvl];
+      wrap47((shopDesc[shopCat]&&shopDesc[shopCat][shopLvl])||'').forEach((t,i)=>lines.push({t, x:20, y:390+10*i, f:2, c:0xd0}));
+      lines.push({t:shopCash(price), x:478, y:435, f:2, c:0x87, raw:1});
+      const state = shopLvl<own ? 'ALREADY FITTED' : shopLvl>own ? `FIT LEVEL ${own+1} FIRST`
+        : champ.money<price ? 'NOT ENOUGH MONEY' : 'ENTER - BUY';
+      hint = `${shopNote||state}   ARROWS - LEVEL   ESC - BACK`;
+    } else {
+      hint = (cat ? `${cat.name} LEVEL ${u[cat.key]} OF 4 FITTED   ENTER - SELECT` : `ENTER - NEXT RACE: ${TRACK_NAMES[champ.list[champ.idx+1]]}`) + '   ESC - QUIT';
+    }
+    lines.push({t:hint, x:20, y:468, f:1});
+    await showScreen(SCREEN.SHOP, lines);
+    if (shopMode===1 && cat){
+      const [px,py] = SHOP_PANE[shopLvl];
+      await animPlayer.play(ANIM_BASE[cat.key]+shopLvl, ()=>{ if (screenMode==='shop' && shopMode===1){ ex.overlay_anim_on_screen(px,py,0,201,139); blitScreen(); } }); // awaited: one CD load at a time
+    }
+  } finally { shopBusy=false; }
+}
+function shopKey(e){
+  if (e.repeat || shopBusy) return;
+  const k = e.code, enter = k==='Enter'||k==='NumpadEnter'||k==='Space';
+  // the game's cheat: N-I-T-R-O-X sets the funds to 500,000 (exe.md section 1)
+  if (/^Key[A-Z]$/.test(k)){ cheatSeq=(cheatSeq+k[3]).slice(-6); if (cheatSeq==='NITROX'){ champ.money=500000; cheatSeq=''; shopNote=''; renderShopScreen(); return; } }
+  if (shopMode===0){
+    if (k==='ArrowUp') shopCat=(shopCat+5)%6;
+    else if (k==='ArrowDown') shopCat=(shopCat+1)%6;
+    else if (k==='Escape'){ quitRace(); return; }
+    else if (enter){
+      if (shopCat===5){ animPlayer.stop(); nextChampRace(); return; } // DONE
+      shopMode=1; shopNote=''; shopLvl=Math.min(champ.upgrades[CATS[shopCat].key],3);
+    } else return;
+  } else {
+    const cat=CATS[shopCat], own=champ.upgrades[cat.key];
+    shopNote='';
+    if (k==='ArrowLeft'||k==='ArrowRight') shopLvl ^= 1;
+    else if (k==='ArrowUp'||k==='ArrowDown') shopLvl ^= 2;
+    else if (k==='Escape'||k==='Backspace') shopMode=0;
+    else if (enter){
+      const price=PRICES[shopLvl];
+      if (shopLvl===own && champ.money>=price){ champ.money-=price; champ.upgrades[cat.key]=own+1; shopNote=`LEVEL ${own+1} FITTED`; }
+    } else return;
+  }
+  renderShopScreen();
+}
+
+// --- championship ending: CONGRATU (champion) or EASY (not first; the original wording) ---
+async function showChampEnding(){
+  const st = champStandings();
+  // winning on Normal/Hard earns the rendered ending; winning on Easy (or not winning) does not (exe.md §1)
+  const youWin = st[0] && st[0].you && (+el('diff').value) > 0;
+  if (youWin){
+    // CONGRATULATIONS art, then the GAMEWON rendered-ending clip looping inside its window
+    await showScreen(SCREEN.CONGRATU, resultHint('ENTER - MENU'));
+    const blit = ()=>{ const p=ex.screen_ptr(), w=ex.screen_w(), h=ex.screen_h();
+      const img=new ImageData(w,h); img.data.set(mem8().subarray(p,p+w*h*4)); gctx.putImageData(img,0,0); };
+    animPlayer.play(0 /*GAMEWON*/, ()=>{ ex.overlay_anim_on_screen(160,160,0,0,0); blit(); });
+  } else {
+    // text-free CONGRATULATIONS art + the game's own "not first" message (game-structure.md)
+    const you = st.findIndex(s=>s.you)+1;
+    await showScreen(SCREEN.EASY, [
+      {t:'YOU HAVE FINISHED THE', x:325, y:150, c:1, ctr:1},
+      {t:'GAME BUT YOU DIDNT',    x:325, y:186, c:1, ctr:1},
+      {t:'COME FIRST SO NO NICE', x:325, y:222, c:1, ctr:1},
+      {t:'RENDERED ENDING FOR YOU',x:325, y:258, c:1, ctr:1},
+      {t:'TRY AGAIN',             x:325, y:300, c:0, ctr:1},
+      {t:'FINISHED '+you+(you===1?'ST':you===2?'ND':you===3?'RD':'TH'), x:325, y:360, c:0, ctr:1},
+      ...resultHint('ENTER - MENU'),
+    ]);
+  }
+  if (menuMode!=='original') showResultBar(true); // in-engine front-end: Enter returns to the main menu
+}
+
+// bottom action bar (the canvas shows the original screen behind it)
+function showResultBar(ending){
+  const r = lastResult;
+  let info='', btns='';
+  if (ending){
+    info = `Championship complete.`;
+    btns = `<button class="primary" id="toMenu">Menu</button>`;
+  } else if (champ){
+    const pm = r.prize||r.picked ? `Prize <b>${money(r.prize)}</b>${r.picked?` · pickups <b>${money(r.picked)}</b>`:''} · ` : '';
+    info = `${pm}Race ${champ.done}/${champ.list.length}`;
+    const nextLabel = champ.shop ? 'To the shop ▶' : 'Next race ▶';
+    btns = `<button id="viewStand">Standings</button><button class="primary" id="nextRace">${nextLabel}</button><button id="toMenu">Quit</button>`;
+  } else {
+    info = r.place>=1 ? `You finished P${r.place}` : `Race over`;
+    btns = `<button class="primary" id="again">Again</button><button id="toMenu">Menu</button>`;
+  }
+  el('msg').innerHTML = `<div class="panelBar"><span class="barInfo">${info}</span>${btns}</div>`;
+  const by=id=>el('msg').querySelector('#'+id);
+  by('toMenu')&&(by('toMenu').onclick=quitRace);
+  by('again')&&(by('again').onclick=raceAgain);
+  by('nextRace')&&(by('nextRace').onclick=()=>{ if (champ.shop) openShop(); else nextChampRace(); });
+  let showingStand=false;
+  by('viewStand')&&(by('viewStand').onclick=async()=>{ showingStand=!showingStand;
+    if(showingStand){ await showStandings(); by('viewStand').textContent='Race result'; }
+    else { await showRacePositions(); by('viewStand').textContent='Standings'; } });
+}
+
+function exitScreenMode(){
+  animPlayer.stop();
+  screenMode=null; el('overlay').classList.remove('screen'); el('hud').style.display='';
+}
+
+function nextChampRace(){ champ.idx++; finishedShown=false; el('msg').innerHTML=''; startRace(champ.list[champ.idx]); }
+
+function renderShop(){
+  const u = champ.upgrades;
+  const dots = (lvl) => '●'.repeat(lvl) + '○'.repeat(4-lvl);
+  let html = `<div class="panelMsg shop"><h2>🔧 Upgrade Shop</h2>`;
+  html += `<div class="muted" style="margin-bottom:10px">Next race: <b>${TRACK_NAMES[champ.list[champ.idx+1]]}</b> · Funds: <b id="shopMoney" style="color:var(--accent)">${money(champ.money)}</b></div>`;
+  html += `<div class="shopPreview"><canvas id="shopAnim" width="201" height="139"></canvas>
+    <div class="muted" id="shopAnimCap" style="font-size:11px;margin-top:4px">upgrade preview (ANIMS/*.AN_)</div></div>`;
+  CATS.forEach((cat,ci)=>{
+    const lvl = u[cat.key];
+    const maxed = lvl>=4;
+    const price = maxed? 0 : PRICES[lvl];
+    const desc = (shopDesc[ci] && shopDesc[ci][maxed?3:lvl]) || '';
+    html += `<div class="shopRow${ci===shopSel?' sel':''}" data-cat="${ci}">
+      <div class="shopHead"><b>${cat.name}</b> <span class="muted">(${cat.effect})</span>
+        <span class="lvl">${dots(lvl)}</span></div>
+      <div class="shopDesc">${desc}</div>
+      <div class="shopBuy">${maxed?'<span class="muted">Maxed out</span>'
+        : `<button class="buy" data-cat="${ci}" ${champ.money<price?'disabled':''}>Buy L${lvl+1} — ${money(price)}</button>`}</div>
+    </div>`;
+  });
+  html += `<div style="margin-top:12px;display:flex;gap:8px;justify-content:center;flex-wrap:wrap">
+      <button class="primary" id="startNext">Start next race ▶</button>
+      <button id="cheat" title="N-I-T-R-O-X">NITROX cheat</button>
+      <button id="toMenu">Quit</button>
+    </div></div>`;
+  el('msg').innerHTML = html;
+  const by=id=>el('msg').querySelector('#'+id);
+  const shopCtx = by('shopAnim').getContext('2d');
+  const STEM = {pitcrew:'PITCREW',mechanic:'MECHANI',engine:'ENGINE',brakes:'BRAKES',tyres:'TYRE'};
+  const playShopClip = (ci)=>{ shopSel=ci; const cat=CATS[ci]; const lvl=Math.min(champ.upgrades[cat.key]+1,4);
+    by('shopAnimCap').textContent = `ANIMS/${STEM[cat.key]}${lvl}.AN_ — ${cat.name} L${lvl}`;
+    el('msg').querySelectorAll('.shopRow').forEach(r=>r.classList.toggle('sel',+r.dataset.cat===ci));
+    animPlayer.play(ANIM_BASE[cat.key] + (lvl-1), ()=>drawAnimCrop(shopCtx,201,139)); };
+  el('msg').querySelectorAll('.shopRow').forEach(r=>{ r.onmouseenter=()=>playShopClip(+r.dataset.cat); });
+  el('msg').querySelectorAll('.buy').forEach(b=>b.onclick=()=>{
+    const ci=+b.dataset.cat, cat=CATS[ci], lvl=champ.upgrades[cat.key], price=PRICES[lvl];
+    if (champ.money>=price && lvl<4){ champ.money-=price; champ.upgrades[cat.key]=lvl+1; renderShop(); }
+  });
+  by('cheat').onclick=()=>{ champ.money += 500000; renderShop(); };
+  by('startNext').onclick=nextChampRace;
+  by('toMenu').onclick=quitRace;
+  playShopClip(shopSel); // play the selected (or first) category's clip
+}
+
+function quitRace(){
+  running=false; finishedShown=false; champ=null; music.stop(); sfx.stopLoops();
+  animPlayer.stop(); el('msg').innerHTML='';
+  if (menuMode==='classic') closeMenus(); else openMain(); // back to the active front-end
+}
+el('quitChip').onclick=quitRace;
+el('optionsBtn').onclick=()=>openOptions('html');
+el('origMenuBtn').onclick=switchToOriginal;
+stage.addEventListener('click', e=>{ if (e.target.closest('button')) return;
+  if (screenMode==='intro') dismissIntro();
+  else if (screenMode==='result' && menuMode==='original') resultAdvance(); });
+
+function launchRace(){
+  music.ensureCtx();
+  finishedShown=false;
+  if (mode==='single'){ champ=null; startRace(selTrack); }
+  else {
+    const list = mode==='arcade'?ARCADE:MGMT;
+    champ = { mode, list, idx:0, done:0, points:{}, cash:{}, gridPos:+el('grid').value, shop: mode==='mgmt',
+      money:0, upgrades:{engine:0,mechanic:0,brakes:0,tyres:0,pitcrew:0} };
+    startRace(list[0]);
+  }
+}
+el('go').onclick=launchRace;
+
+// ---------- boot ----------
+(async function(){
+  try{
+    await initWasm();
+    await cdInit();
+    await parseCue();
+    await loadShop();
+    statusEl.textContent = `CD image found (${(binSize/1048576)|0} MB) · ${cueTracks.filter(t=>t.type==='AUDIO').length} audio tracks`;
+    renderTracks(); loadPreview(selTrack);
+    el('go').disabled=false;
+    // show exactly one front-end: the in-engine menus (HTML panel hidden) or the classic panel
+    if (menuMode==='classic'){ el('wrap').style.display=''; }
+    else { el('wrap').style.display='none'; playIntro().catch(()=>{}); }
+  }catch(e){
+    el('wrap').style.display=''; // always reveal the HTML panel so the error is visible
+    statusEl.textContent='Not ready';
+    errEl.textContent = e.message + "\n\nPut your CD image at game/CD/NITRO.bin and serve this page with a server that supports HTTP Range requests (the project's `npm run dev` does).";
+    el('go').disabled=true;
+  }
+})();
+</script>
+</body>
+</html>

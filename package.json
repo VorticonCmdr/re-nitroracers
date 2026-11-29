@@ -1,0 +1,21 @@
+{
+  "name": "nitro-racers-viewer",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Browser asset viewer for the 1997 DOS game Nitro Racers, decoding the original game files at runtime",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "manifest": "node tools/build-manifest.mjs",
+    "extract": "node tools/decompress-all.mjs",
+    "verify:lz": "node tools/verify-lz.mjs",
+    "smoke": "node tools/smoke/smoke.mjs",
+    "build:game": "node tools/build-game.mjs"
+  },
+  "devDependencies": {
+    "playwright-core": "^1.65.1",
+    "vite": "^8.4.0"
+  }
+}

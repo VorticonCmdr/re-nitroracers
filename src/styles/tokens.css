@@ -1,0 +1,75 @@
+/* Design tokens. Dark is the default; [data-theme="light"] overrides. 4px spacing scale. */
+:root {
+  color-scheme: dark;
+  /* neutrals (cool graphite) */
+  --bg-0: #0b0c0e;          /* app background / canvas surround */
+  --bg-1: #111316;          /* panels, rail */
+  --bg-2: #171a1e;          /* raised surfaces, cards */
+  --bg-3: #1e2227;          /* hover, inputs */
+  --bg-4: #272c33;          /* active, pressed */
+  --line: #23272d;          /* hairlines */
+  --line-strong: #323840;
+  --fg-0: #eceef1;          /* primary text */
+  --fg-1: #b9bec6;          /* secondary text */
+  --fg-2: #858b95;          /* muted */
+  --fg-3: #5d636c;          /* faint, disabled */
+
+  /* accent: "nitro" orange — the one loud colour, used sparingly */
+  --accent: #ff6b2c;
+  --accent-hi: #ff8a55;
+  --accent-lo: #c4471a;
+  --accent-ink: #160a04;    /* text on accent */
+  --accent-wash: rgb(255 107 44 / 0.12);
+  --accent-wash-2: rgb(255 107 44 / 0.22);
+  /* secondary data hue (selection in data views, waveform rms) */
+  --cyan: #45c6e8;
+  --cyan-wash: rgb(69 198 232 / 0.14);
+  --green: #4fd18b;
+  --yellow: #f2c94c;
+  --red: #ff5a5f;
+  --violet: #a78bfa;
+
+  --focus: #ff8a55;
+  --shadow-1: 0 1px 2px rgb(0 0 0 / 0.4);
+  --shadow-2: 0 8px 24px rgb(0 0 0 / 0.45), 0 2px 6px rgb(0 0 0 / 0.35);
+  --shadow-3: 0 24px 64px rgb(0 0 0 / 0.6), 0 4px 16px rgb(0 0 0 / 0.4);
+
+  --checker-a: #1a1d21;
+  --checker-b: #24282d;
+
+  /* type */
+  --font-ui: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", Inter, Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", SFMono-Regular, "JetBrains Mono", "Cascadia Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  --font-display: "Avenir Next Condensed", "DIN Condensed", "Roboto Condensed", "Arial Narrow", var(--font-ui);
+  --fs-11: 11px; --fs-12: 12px; --fs-13: 13px; --fs-14: 14px; --fs-16: 16px; --fs-20: 20px; --fs-28: 28px; --fs-40: 40px;
+
+  /* spacing (4px scale) */
+  --s-1: 4px; --s-2: 8px; --s-3: 12px; --s-4: 16px; --s-5: 20px; --s-6: 24px; --s-8: 32px; --s-10: 40px; --s-12: 48px; --s-16: 64px;
+  --r-1: 4px; --r-2: 6px; --r-3: 8px; --r-4: 12px;
+
+  /* layout */
+  --rail-w: 224px;
+  --topbar-h: 48px;
+  --player-h: 56px;
+  --inspector-w: 320px;
+
+  --ease: cubic-bezier(.2, .7, .2, 1);
+  --dur-1: 90ms; --dur-2: 160ms; --dur-3: 240ms;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg-0: #e9ebee; --bg-1: #f5f6f8; --bg-2: #ffffff; --bg-3: #eef0f3; --bg-4: #e2e5ea;
+  --line: #dfe2e7; --line-strong: #cdd2d9;
+  --fg-0: #15181c; --fg-1: #3d434b; --fg-2: #69707a; --fg-3: #9aa0a8;
+  --accent: #f0561a; --accent-hi: #ff6b2c; --accent-lo: #c4471a; --accent-ink: #fff;
+  --accent-wash: rgb(240 86 26 / 0.10); --accent-wash-2: rgb(240 86 26 / 0.18);
+  --cyan: #0b8fb3; --cyan-wash: rgb(11 143 179 / 0.12);
+  --shadow-2: 0 8px 24px rgb(20 30 40 / 0.14), 0 2px 6px rgb(20 30 40 / 0.08);
+  --shadow-3: 0 24px 64px rgb(20 30 40 / 0.2), 0 4px 16px rgb(20 30 40 / 0.1);
+  --checker-a: #e4e6e9; --checker-b: #f4f5f6;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root { --dur-1: 0ms; --dur-2: 0ms; --dur-3: 0ms; }
+}
