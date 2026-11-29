@@ -2,6 +2,7 @@
   "name": "nitro-racers-viewer",
   "private": true,
   "version": "0.1.0",
+  "license": "MIT",
   "description": "Browser asset viewer for the 1997 DOS game Nitro Racers, decoding the original game files at runtime",
   "type": "module",
   "scripts": {

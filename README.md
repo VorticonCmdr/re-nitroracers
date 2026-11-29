@@ -312,3 +312,10 @@ extracted/                 scratch output of the analysis scripts (not in the re
 * [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): how the viewer is built and how to write a viewer plug-in.
 * [docs/findings/exe.md](docs/findings/exe.md): what was read out of `NITRO.EXE`, including the screen layouts the
   port reproduces.
+
+## Licence
+
+The code and documentation in this repository are released under the [MIT licence](LICENSE).
+
+The licence covers this project only. Nitro Racers itself, with its data, graphics, music and name, belongs to its
+rights holders. This repository contains none of it, and you need your own copy of the game to use either page.
