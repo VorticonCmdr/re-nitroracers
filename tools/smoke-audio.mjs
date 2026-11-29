@@ -1,7 +1,7 @@
 import { chromium } from 'playwright-core';
 import { createServer } from 'vite';
 import { homedir } from 'node:os'; import { join } from 'node:path';
-const ROOT='/Users/valentin/projects/dosgames/NitroRacers';
+const ROOT=new URL('..', import.meta.url).pathname.replace(/\/$/,'');
 process.env.NO_OPEN='1';
 const exe=join(homedir(),'Library/Caches/ms-playwright/chromium_headless_shell-1217/chrome-headless-shell-mac-arm64/chrome-headless-shell');
 const srv=await createServer({ root:ROOT, server:{port:5204,strictPort:true,open:false}, logLevel:'warn' }); await srv.listen();

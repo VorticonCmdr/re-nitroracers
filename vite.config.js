@@ -22,6 +22,8 @@ const rootToViewer = () => {
 };
 
 export default defineConfig({
+  // Relative asset URLs: the built site works at any path (e.g. https://<user>.github.io/<repo>/).
+  base: './',
   plugins: [rootToViewer(), serveGame({ dir: resolve(root, 'game') })],
   server: { open },
   preview: { open },

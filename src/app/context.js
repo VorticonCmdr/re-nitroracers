@@ -3,6 +3,7 @@ import * as ui from '../ui/index.js';
 import { routes } from './router.js';
 import { DOCS, docsMentioning } from './docs.js';
 import { CATEGORIES } from './categories.js';
+import { decodeCp437 } from './encoding.js';
 
 /** ctx.cache keeps the most recently used entries (decoded sprite sets, palettes, PCM…), not all. */
 const MEMO_MAX = 300;
@@ -42,11 +43,27 @@ export function createBaseContext({ disc, router, audio, settings, scheduler, ke
       while (memo.size > MEMO_MAX) memo.delete(memo.keys().next().value);
       return p;
     },
-    /** src/data/gamedata.json (facts extracted from NITRO.EXE) or null if not present. */
+    /**
+     * src/data/gamedata.json (facts extracted from NITRO.EXE) or null if not present. The file holds
+     * tables and labels only; the shop's item descriptions are game text, so they are read here from
+     * the user's own LANGUAGE/SHOP*.TXT and filled in as shop.categories[].levels[].description[lang].
+     */
     gamedata() {
       if (!gamedataP) {
         const loader = GAMEDATA['/src/data/gamedata.json'];
-        gamedataP = loader ? loader().catch((e) => { console.warn('gamedata.json failed to load', e); return null; }) : Promise.resolve(null);
+        gamedataP = loader ? loader().then(async (gd) => {
+          for (const l of gd?.languages || []) {
+            const a = l.shopText && disc.get(l.shopText);
+            if (!a) continue;
+            try {
+              const bytes = await disc.readFile(a);
+              const end = bytes.indexOf(0x1a); // DOS end-of-file mark
+              const lines = decodeCp437(end < 0 ? bytes : bytes.subarray(0, end)).split(/\r?\n/).map((s) => s.replace(/ {2,}/g, ' ').trim()).filter(Boolean);
+              gd.shop?.categories?.forEach((c, ci) => c.levels.forEach((lv, li) => { (lv.description ||= {})[l.id] = lines[ci * 4 + li] ?? null; }));
+            } catch (e) { console.warn(`${l.shopText} could not be read`, e); }
+          }
+          return gd;
+        }).catch((e) => { console.warn('gamedata.json failed to load', e); return null; }) : Promise.resolve(null);
       }
       return gamedataP;
     },

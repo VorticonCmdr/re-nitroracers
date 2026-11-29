@@ -1,8 +1,8 @@
 import { chromium } from 'playwright-core';
 import { createServer } from 'vite';
 import { homedir } from 'node:os'; import { join } from 'node:path';
-const ROOT='/Users/valentin/projects/dosgames/NitroRacers';
-const DIR='/private/tmp/claude-501/-Users-valentin-projects-dosgames-NitroRacers/504d43a5-25bb-4404-b3fe-e80b25ef8f94/scratchpad';
+const ROOT=new URL('..', import.meta.url).pathname.replace(/\/$/,'');
+const DIR=process.env.SHOT_DIR||join(ROOT,'extracted','smoke-shots'); // gitignored
 process.env.NO_OPEN='1';
 const exe=join(homedir(),'Library/Caches/ms-playwright/chromium_headless_shell-1217/chrome-headless-shell-mac-arm64/chrome-headless-shell');
 const srv=await createServer({ root:ROOT, server:{port:5212,strictPort:true,open:false}, logLevel:'warn' }); await srv.listen();

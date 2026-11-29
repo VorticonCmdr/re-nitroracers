@@ -154,11 +154,9 @@ cats = ['pitcrew', 'mechanic', 'engine', 'brakes', 'tyres']
 anims = [cstr(u32(0x51f4b + 4 * k)) for k in range(24)]
 sprites = [cstr(u32(0x51fab + 4 * k)) for k in range(6)]
 prices = [u32(0x51fd3 + 4 * k) for k in range(20)]
-shoptxt = {}
-for lang, fn in SHOP_TXT.items():
-    raw = open(os.path.join(GAME, 'LANGUAGE', fn), 'rb').read().decode('cp437')
-    lines = [re.sub(r' {2,}', ' ', l).strip() for l in raw.split('\r\n') if l.strip()]
-    shoptxt[lang] = lines
+# The item descriptions (LANGUAGE/SHOP*.TXT, 20 lines per language in category x level order) are
+# game text, so they are NOT copied here: the viewer reads them from the user's own game data at
+# runtime (src/app/context.js fills levels[].description in).
 shop = {
     'picture': 'PICTURES/SHOP.LB_', 'font': 'FONTS/SHOP.FN_', 'cdCode': 4,
     'doneAnim': path_of(anims[20]), 'doneSprite': path_of(sprites[5]),
@@ -166,9 +164,7 @@ shop = {
 for c, name in enumerate(cats):
     levels = []
     for lv in range(4):
-        levels.append({'level': lv + 1, 'price': prices[c * 4 + lv], 'anim': path_of(anims[c * 4 + lv]),
-                       'description': {lang: shoptxt[lang][c * 4 + lv] if len(shoptxt[lang]) > c * 4 + lv else None
-                                       for lang in LANGS}})
+        levels.append({'level': lv + 1, 'price': prices[c * 4 + lv], 'anim': path_of(anims[c * 4 + lv])})
     shop['categories'].append({'id': name, 'iconSprite': path_of(sprites[c]), 'levels': levels})
 
 # ---------------------------------------------------------------- championship

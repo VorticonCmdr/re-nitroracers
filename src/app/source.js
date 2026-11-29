@@ -48,8 +48,9 @@ export const cachedSource = (src) => Object.assign(withBlockCache(src, { cacheBl
 //                                                                          the CD's files as a directory tree
 // openDisc() in ./data.js turns either one into the same catalogue.
 
-export const DEFAULT_BIN = '/game/CD/NITRO.bin';
-export const DEFAULT_DIR = '/game/NITRO/';
+// Relative to the page, so the app also works when it is hosted under a sub-path (GitHub Pages).
+export const DEFAULT_BIN = './game/CD/NITRO.bin';
+export const DEFAULT_DIR = './game/NITRO/';
 export const cueUrlFor = (binUrl) => `${binUrl.replace(/\.[^./]+$/, '')}.cue`;
 const SYNC = [0, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 0];
 const dataOnlyCue = (raw) => `FILE "image" BINARY\n  TRACK 01 ${raw ? 'MODE2/2352' : 'MODE1/2048'}\n    INDEX 01 00:00:00\n`;
